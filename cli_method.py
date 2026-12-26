@@ -368,12 +368,67 @@ def _ocr_pdf(pdf_path: Path, out_pdf: Path) -> Path:
     return out_pdf
 
 
+_SYMBOL_BULLET_MAP = {
+    "\uf0a7": "▪",  # Wingdings square bullet
+    "\uf0b7": "•",  # Symbol round bullet
+    "\uf076": "❖",  # Wingdings diamond bullet
+    "\uf0d8": "➢",  # Wingdings arrow bullet
+    "\uf0fc": "✓",  # Wingdings checkmark
+}
+
+
+def _cleanup_docx_bullets(docx_path: Path) -> None:
+    """Fix common Wingdings/Symbol font bullet artifacts after pdf2docx conversion."""
+    import re
+    from docx import Document
+
+    doc = Document(docx_path)
+    changed = False
+    section_bullet_re = re.compile(r"(^|\n)([ \t]*)§(?=\s|$)")
+
+    def _clean_paragraphs(paragraphs) -> None:
+        nonlocal changed
+        for para in paragraphs:
+            at_line_start = True
+            for run in para.runs:
+                text = run.text
+                if not text:
+                    continue
+                new_text = text
+                for bad, good in _SYMBOL_BULLET_MAP.items():
+                    if bad in new_text:
+                        new_text = new_text.replace(bad, good)
+                # Leading '§' (U+00A7) used as a bullet when Wingdings maps to Latin-1
+                if at_line_start:
+                    new_text = section_bullet_re.sub(r"\1\2▪", new_text)
+                elif "\n" in new_text:
+                    new_text = re.sub(r"\n([ \t]*)§(?=\s|$)", r"\n\1▪", new_text)
+
+                if new_text != text:
+                    run.text = new_text
+                    changed = True
+
+                if "\n" in new_text:
+                    at_line_start = new_text.rsplit("\n", 1)[-1].strip() == ""
+                elif new_text.strip():
+                    at_line_start = False
+
+    _clean_paragraphs(doc.paragraphs)
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                _clean_paragraphs(cell.paragraphs)
+
+    if changed:
+        doc.save(docx_path)
+
+
 def _pdf_to_docx(pdf_path: Path, dest: Path) -> list[Path]:
     from pdf2docx import Converter
 
     cv = Converter(str(pdf_path))
     try:
-        cv.convert(str(dest))
+        cv.convert(str(dest), parse_stream_table=False)
     finally:
         cv.close()
     return [dest]
@@ -889,7 +944,7 @@ def convert_file(
                 lambda: _pdf_to_images(src, dest, target_ext),
             )
 
-        # 7. PDF -> DOCX (chained OCR if scanned -> pdf2docx)
+        # 7. PDF -> DOCX (chained OCR if scanned -> pdf2docx editable text + bullet cleanup)
         if src_group == "pdf" and target_group == "word":
             has_text = runner.run("Inspecting PDF text layer via PyMuPDF", lambda: _pdf_has_text(src))
             work_pdf = src
@@ -899,10 +954,12 @@ def convert_file(
                     "Scanned PDF detected — running OCRmyPDF + Tesseract",
                     lambda: _ocr_pdf(src, ocr_out),
                 )
-            return runner.run(
+            runner.run(
                 "Reconstructing DOCX layout via pdf2docx",
                 lambda: _pdf_to_docx(work_pdf, dest),
             )
+            runner.run("Cleaning up symbol bullets via python-docx", lambda: _cleanup_docx_bullets(dest))
+            return [dest]
 
         # 8. PDF -> XLSX
         if src_group == "pdf" and target_group == "excel":
