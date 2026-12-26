@@ -19,6 +19,7 @@ Startup flow:
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,8 @@ import fast_checkDeps
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 CORE_STATE_FILE = PROJECT_ROOT / "config" / "core_state.json"
+CLI_SCRIPT = PROJECT_ROOT / "cli_method.py"
+VENV_PYTHON = PROJECT_ROOT / ".venv" / "bin" / "python"
 
 
 def load_core_state() -> dict[str, Any] | None:
@@ -49,10 +52,14 @@ def needs_first_setup(state: dict[str, Any] | None) -> bool:
 
 
 def run_app(deps_state: dict[str, Any]) -> int:
-    """Placeholder main application entry once dependencies are verified."""
-    total = deps_state.get("summary", {}).get("total", len(deps_state.get("installed", [])))
-    print(f"App running (all {total} dependencies verified).")
-    return 0
+    """Launch cli_method.py inside .venv once dependencies are verified."""
+    if not CLI_SCRIPT.is_file():
+        print(f"Error: {CLI_SCRIPT.name} not found.", file=sys.stderr)
+        return 1
+
+    python_bin = str(VENV_PYTHON) if VENV_PYTHON.is_file() else sys.executable
+    proc = subprocess.run([python_bin, str(CLI_SCRIPT)], check=False)
+    return proc.returncode
 
 
 def main() -> int:
