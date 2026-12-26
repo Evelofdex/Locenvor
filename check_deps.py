@@ -765,7 +765,6 @@ def print_summary_and_prompt(
     results: list[CheckResult],
     state_existed: bool,
     prev_state: dict[str, Any],
-    check_only: bool,
     delay: float,
 ) -> int:
     pkg_mgr = detect_package_manager()
@@ -801,9 +800,6 @@ def print_summary_and_prompt(
     print(bold("\nCommands to run:"))
     for cmd in commands:
         print(f"  $ {' '.join(cmd)}")
-
-    if check_only:
-        return 1
 
     print()
     try:
@@ -845,7 +841,7 @@ def print_summary_and_prompt(
     return 1
 
 
-def run_interactive_setup(delay: float = 0.15, check_only: bool = False) -> tuple[int, dict[str, Any]]:
+def run_interactive_setup(delay: float = 0.15) -> tuple[int, dict[str, Any]]:
     """Run the full interactive dependency check/setup and return (exit_code, latest_state)."""
     deps = build_dependencies()
 
@@ -858,7 +854,6 @@ def run_interactive_setup(delay: float = 0.15, check_only: bool = False) -> tupl
         results=results,
         state_existed=state_existed,
         prev_state=prev_state,
-        check_only=check_only,
         delay=delay,
     )
     _, latest_state = load_previous_state(deps)
@@ -867,25 +862,14 @@ def run_interactive_setup(delay: float = 0.15, check_only: bool = False) -> tupl
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Check and optionally install required dependencies for Offline Document Converter."
-    )
-    parser.add_argument(
-        "--fast",
-        action="store_true",
-        help="Disable the short delay between dependency checks.",
-    )
-    parser.add_argument(
-        "--check-only",
-        action="store_true",
-        help="Only check and display missing packages without prompting to install.",
+        description="Dependency check script for Offline Document Converter."
     )
     return parser.parse_args()
 
 
 def main() -> int:
-    args = parse_args()
-    delay = 0.0 if args.fast else 0.15
-    exit_code, _ = run_interactive_setup(delay=delay, check_only=args.check_only)
+    parse_args()
+    exit_code, _ = run_interactive_setup()
     return exit_code
 
 
