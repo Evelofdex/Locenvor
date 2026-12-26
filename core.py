@@ -29,7 +29,7 @@ import fast_checkDeps
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 CORE_STATE_FILE = PROJECT_ROOT / "config" / "core_state.json"
-CLI_SCRIPT = PROJECT_ROOT / "cli_method.py"
+CLI_SCRIPT = PROJECT_ROOT / "convertion-interface" / "cli" / "cli_method.py"
 VENV_PYTHON = PROJECT_ROOT / ".venv" / "bin" / "python"
 
 
