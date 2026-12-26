@@ -778,7 +778,7 @@ def print_summary_and_prompt(
         log_dependency_changes("check_deps.py", newly_installed, newly_missing)
 
     if not missing:
-        print(bold(green("\nRESULT: All dependencies are fulfilled and recorded in ./config/core_state.json!")))
+        print(bold(green("\nRESULT: All dependencies are fulfilled")))
         return 0
 
     print(bold(red("\nRESULT: NOT all dependencies are fulfilled yet.")))
@@ -840,7 +840,6 @@ def print_summary_and_prompt(
         return 0
 
     still_missing = [r.dep.name for r in post_results if not r.available]
-    print(bold(red(f"\nRESULT: Updated ./config/core_state.json, but {len(still_missing)} item(s) still missing:")))
     for name in still_missing:
         print(f"  - {name}")
     return 1
