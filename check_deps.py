@@ -555,21 +555,10 @@ def print_summary_and_prompt(
     check_only: bool,
 ) -> int:
     missing = [r for r in results if not r.available]
-    installed_count = len(results) - len(missing)
-
-    print("\n" + "=" * 68)
-    print(bold("SUMMARY"))
-    print("=" * 68)
-    print(f"  Installed : {green(str(installed_count))} / {len(results)}")
-    print(f"  Missing   : {red(str(len(missing))) if missing else green('0')}")
 
     if not missing:
         print(bold(green("\nRESULT: Everything is installed and ready to go!")))
         return 0
-
-    print(bold(red("\nNot Yet Installed:")))
-    for r in missing:
-        print(f"  - {r.dep.name}: {dim(r.dep.description)}")
 
     print(bold(red("\nRESULT: NOT everything is installed yet.")))
 
