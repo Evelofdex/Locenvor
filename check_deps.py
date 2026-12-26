@@ -810,13 +810,6 @@ def run_interactive_setup(delay: float = 0.15, check_only: bool = False) -> tupl
 
     print(bold("\nOffline Document Converter — Dependency Check"))
     state_existed, prev_state = load_previous_state(deps)
-    if state_existed:
-        prev_installed = prev_state.get("summary", {}).get("installed", 0)
-        prev_total = prev_state.get("summary", {}).get("total", len(deps))
-        print(dim(f"State file found: ./config/core_state.json (previous: {prev_installed}/{prev_total} installed)\n"))
-    else:
-        print(yellow("State file not found: ./config/core_state.json"))
-        print(dim("Assuming first-time install; running full checkup...\n"))
 
     results = run_checks(deps, delay=delay)
     exit_code = print_summary_and_prompt(
