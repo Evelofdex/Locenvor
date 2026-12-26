@@ -837,7 +837,6 @@ def print_summary_and_prompt(
     post_state = save_state(post_results, pkg_mgr, prev_state=current_state)
 
     if post_state["package_fulfilled"]:
-        print(bold(green("\nRESULT: All dependencies are now fulfilled and saved to ./config/core_state.json!")))
         return 0
 
     still_missing = [r.dep.name for r in post_results if not r.available]
