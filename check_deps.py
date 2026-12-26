@@ -6,11 +6,11 @@ Uses only the Python standard library so it can run on a bare Linux system
 before any third-party packages are installed.
 
 State persistence:
-- Checks ./config/dependecies_state.json on every run.
-- If missing: assumes no dependencies are installed yet, runs a full checkup,
-  and writes all installed and missing dependencies into ./config/dependecies_state.json.
-- If present: continues checking as usual, updates any newly installed packages,
-  and marks everything fulfilled once all dependencies are installed.
+- Checks ./config/core_state.json on every run.
+- If missing: assumes first-time install (no dependencies fulfilled yet), runs a full
+  checkup, and writes state into ./config/core_state.json.
+- If present: continues checking as usual, updates newly installed packages, and sets
+  first_setup_fulfilled = True once both first_time_install and package_fulfilled are True.
 """
 
 from __future__ import annotations
@@ -88,7 +88,7 @@ class CheckResult:
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = PROJECT_ROOT / "config"
-STATE_FILE = CONFIG_DIR / "dependecies_state.json"
+STATE_FILE = CONFIG_DIR / "core_state.json"
 VENV_DIR = PROJECT_ROOT / ".venv"
 VENV_PYTHON = VENV_DIR / "bin" / "python"
 
@@ -263,13 +263,15 @@ def check_python_module(module_name: str) -> Callable[[], tuple[bool, str]]:
     return _check
 
 
-# --- State file helpers (./config/dependecies_state.json) ---
+# --- State file helpers (./config/core_state.json) ---
 
 def make_initial_state(deps: list[Dependency]) -> dict[str, Any]:
-    """Default state assuming no dependencies are installed yet."""
+    """Default state assuming first-time install with no dependencies fulfilled yet."""
     return {
         "last_checked": None,
-        "all_fulfilled": False,
+        "first_time_install": True,
+        "package_fulfilled": False,
+        "first_setup_fulfilled": False,
         "package_manager": detect_package_manager(),
         "venv_path": str(VENV_DIR),
         "summary": {
@@ -295,7 +297,7 @@ def make_initial_state(deps: list[Dependency]) -> dict[str, Any]:
 
 def load_previous_state(deps: list[Dependency]) -> tuple[bool, dict[str, Any]]:
     """
-    Check if ./config/dependecies_state.json exists.
+    Check if ./config/core_state.json exists.
     Returns (existed_and_valid, state_dict).
     """
     if not STATE_FILE.is_file():
@@ -314,15 +316,28 @@ def load_previous_state(deps: list[Dependency]) -> tuple[bool, dict[str, Any]]:
 def save_state(
     results: list[CheckResult],
     pkg_mgr: str | None,
+    prev_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Write the latest check results to ./config/dependecies_state.json."""
+    """Write the latest check results to ./config/core_state.json."""
     installed_ids = [r.dep.dep_id for r in results if r.available]
     missing_ids = [r.dep.dep_id for r in results if not r.available]
-    all_fulfilled = len(missing_ids) == 0
+    package_fulfilled = len(missing_ids) == 0
+
+    first_time_install = bool(
+        prev_state.get("first_time_install", True) if prev_state else True
+    )
+    prev_first_setup = bool(
+        prev_state.get("first_setup_fulfilled", False) if prev_state else False
+    )
+    first_setup_fulfilled = prev_first_setup or (
+        first_time_install and package_fulfilled
+    )
 
     state: dict[str, Any] = {
         "last_checked": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "all_fulfilled": all_fulfilled,
+        "first_time_install": first_time_install,
+        "package_fulfilled": package_fulfilled,
+        "first_setup_fulfilled": first_setup_fulfilled,
         "package_manager": pkg_mgr,
         "venv_path": str(VENV_DIR),
         "summary": {
@@ -708,7 +723,7 @@ def print_summary_and_prompt(
 ) -> int:
     pkg_mgr = detect_package_manager()
     newly_installed, newly_missing = diff_installed_changes(prev_state, results)
-    save_state(results, pkg_mgr)
+    current_state = save_state(results, pkg_mgr, prev_state=prev_state)
 
     missing = [r for r in results if not r.available]
 
@@ -723,7 +738,7 @@ def print_summary_and_prompt(
             print(f"  - {name}")
 
     if not missing:
-        print(bold(green("\nRESULT: All dependencies are fulfilled and recorded in ./config/dependecies_state.json!")))
+        print(bold(green("\nRESULT: All dependencies are fulfilled and recorded in ./config/core_state.json!")))
         return 0
 
     print(bold(red("\nRESULT: NOT all dependencies are fulfilled yet.")))
@@ -771,22 +786,49 @@ def print_summary_and_prompt(
             # Re-check and update state for any packages that DID install before failing
             print(bold("\nRe-checking installed dependencies to update state file...\n"))
             post_results = run_checks(deps, delay=0.0)
-            save_state(post_results, pkg_mgr)
+            save_state(post_results, pkg_mgr, prev_state=current_state)
             return proc.returncode
 
     print(bold("\nRe-checking dependencies after installation...\n"))
     post_results = run_checks(deps, delay=delay)
-    post_state = save_state(post_results, pkg_mgr)
+    post_state = save_state(post_results, pkg_mgr, prev_state=current_state)
 
-    if post_state["all_fulfilled"]:
-        print(bold(green("\nRESULT: All dependencies are now fulfilled and saved to ./config/dependecies_state.json!")))
+    if post_state["package_fulfilled"]:
+        print(bold(green("\nRESULT: All dependencies are now fulfilled and saved to ./config/core_state.json!")))
         return 0
 
     still_missing = [r.dep.name for r in post_results if not r.available]
-    print(bold(red(f"\nRESULT: Updated ./config/dependecies_state.json, but {len(still_missing)} item(s) still missing:")))
+    print(bold(red(f"\nRESULT: Updated ./config/core_state.json, but {len(still_missing)} item(s) still missing:")))
     for name in still_missing:
         print(f"  - {name}")
     return 1
+
+
+def run_interactive_setup(delay: float = 0.15, check_only: bool = False) -> tuple[int, dict[str, Any]]:
+    """Run the full interactive dependency check/setup and return (exit_code, latest_state)."""
+    deps = build_dependencies()
+
+    print(bold("\nOffline Document Converter — Dependency Check"))
+    state_existed, prev_state = load_previous_state(deps)
+    if state_existed:
+        prev_installed = prev_state.get("summary", {}).get("installed", 0)
+        prev_total = prev_state.get("summary", {}).get("total", len(deps))
+        print(dim(f"State file found: ./config/core_state.json (previous: {prev_installed}/{prev_total} installed)\n"))
+    else:
+        print(yellow("State file not found: ./config/core_state.json"))
+        print(dim("Assuming first-time install; running full checkup...\n"))
+
+    results = run_checks(deps, delay=delay)
+    exit_code = print_summary_and_prompt(
+        deps=deps,
+        results=results,
+        state_existed=state_existed,
+        prev_state=prev_state,
+        check_only=check_only,
+        delay=delay,
+    )
+    _, latest_state = load_previous_state(deps)
+    return exit_code, latest_state
 
 
 def parse_args() -> argparse.Namespace:
@@ -808,28 +850,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    deps = build_dependencies()
     delay = 0.0 if args.fast else 0.15
-
-    print(bold("\nOffline Document Converter — Dependency Check"))
-    state_existed, prev_state = load_previous_state(deps)
-    if state_existed:
-        prev_installed = prev_state.get("summary", {}).get("installed", 0)
-        prev_total = prev_state.get("summary", {}).get("total", len(deps))
-        print(dim(f"State file found: ./config/dependecies_state.json (previous: {prev_installed}/{prev_total} installed)\n"))
-    else:
-        print(yellow("State file not found: ./config/dependecies_state.json"))
-        print(dim("Assuming all dependencies are not yet installed; running full checkup...\n"))
-
-    results = run_checks(deps, delay=delay)
-    return print_summary_and_prompt(
-        deps=deps,
-        results=results,
-        state_existed=state_existed,
-        prev_state=prev_state,
-        check_only=args.check_only,
-        delay=delay,
-    )
+    exit_code, _ = run_interactive_setup(delay=delay, check_only=args.check_only)
+    return exit_code
 
 
 if __name__ == "__main__":
