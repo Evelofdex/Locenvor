@@ -5,22 +5,28 @@ Offline Document Converter - Linux Dependency Checker & Installer.
 Uses only the Python standard library so it can run on a bare Linux system
 before any third-party packages are installed.
 
-All dependencies checked here are REQUIRED (one recommended, non-redundant
-tool per capability, standardized on LibreOffice + PyMuPDF + Tesseract + Ghostscript).
+State persistence:
+- Checks ./config/dependecies_state.json on every run.
+- If missing: assumes no dependencies are installed yet, runs a full checkup,
+  and writes all installed and missing dependencies into ./config/dependecies_state.json.
+- If present: continues checking as usual, updates any newly installed packages,
+  and marks everything fulfilled once all dependencies are installed.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 
 # --- Terminal formatting helpers ---
@@ -42,6 +48,10 @@ def red(text: str) -> str:
     return color(text, "31")
 
 
+def yellow(text: str) -> str:
+    return color(text, "33")
+
+
 def cyan(text: str) -> str:
     return color(text, "36")
 
@@ -58,6 +68,7 @@ def dim(text: str) -> str:
 
 @dataclass
 class Dependency:
+    dep_id: str
     name: str
     category: str
     description: str
@@ -73,15 +84,25 @@ class CheckResult:
     detail: str
 
 
-# --- Environment helpers ---
+# --- Paths & caches ---
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+CONFIG_DIR = PROJECT_ROOT / "config"
+STATE_FILE = CONFIG_DIR / "dependecies_state.json"
 VENV_DIR = PROJECT_ROOT / ".venv"
 VENV_PYTHON = VENV_DIR / "bin" / "python"
 
 _FONT_FAMILIES_CACHE: set[str] | None = None
 _VENV_MODULES_CACHE: dict[str, bool] = {}
 
+
+def reset_check_caches() -> None:
+    global _FONT_FAMILIES_CACHE
+    _FONT_FAMILIES_CACHE = None
+    _VENV_MODULES_CACHE.clear()
+
+
+# --- Environment helpers ---
 
 def detect_package_manager() -> str | None:
     for mgr in ("pacman", "apt-get", "dnf", "zypper"):
@@ -242,12 +263,119 @@ def check_python_module(module_name: str) -> Callable[[], tuple[bool, str]]:
     return _check
 
 
+# --- State file helpers (./config/dependecies_state.json) ---
+
+def make_initial_state(deps: list[Dependency]) -> dict[str, Any]:
+    """Default state assuming no dependencies are installed yet."""
+    return {
+        "last_checked": None,
+        "all_fulfilled": False,
+        "package_manager": detect_package_manager(),
+        "venv_path": str(VENV_DIR),
+        "summary": {
+            "total": len(deps),
+            "installed": 0,
+            "missing": len(deps),
+        },
+        "installed": [],
+        "missing": [d.dep_id for d in deps],
+        "dependencies": {
+            d.dep_id: {
+                "name": d.name,
+                "category": d.category,
+                "installed": False,
+                "detail": "not checked yet",
+                "system_pkgs": d.system_pkgs,
+                "pip_pkg": d.pip_pkg,
+            }
+            for d in deps
+        },
+    }
+
+
+def load_previous_state(deps: list[Dependency]) -> tuple[bool, dict[str, Any]]:
+    """
+    Check if ./config/dependecies_state.json exists.
+    Returns (existed_and_valid, state_dict).
+    """
+    if not STATE_FILE.is_file():
+        return False, make_initial_state(deps)
+
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("dependencies"), dict):
+            return True, data
+    except (OSError, json.JSONDecodeError):
+        pass
+
+    return False, make_initial_state(deps)
+
+
+def save_state(
+    results: list[CheckResult],
+    pkg_mgr: str | None,
+) -> dict[str, Any]:
+    """Write the latest check results to ./config/dependecies_state.json."""
+    installed_ids = [r.dep.dep_id for r in results if r.available]
+    missing_ids = [r.dep.dep_id for r in results if not r.available]
+    all_fulfilled = len(missing_ids) == 0
+
+    state: dict[str, Any] = {
+        "last_checked": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "all_fulfilled": all_fulfilled,
+        "package_manager": pkg_mgr,
+        "venv_path": str(VENV_DIR),
+        "summary": {
+            "total": len(results),
+            "installed": len(installed_ids),
+            "missing": len(missing_ids),
+        },
+        "installed": installed_ids,
+        "missing": missing_ids,
+        "dependencies": {
+            r.dep.dep_id: {
+                "name": r.dep.name,
+                "category": r.dep.category,
+                "installed": r.available,
+                "detail": r.detail,
+                "system_pkgs": r.dep.system_pkgs,
+                "pip_pkg": r.dep.pip_pkg,
+            }
+            for r in results
+        },
+    }
+
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    return state
+
+
+def diff_installed_changes(
+    prev_state: dict[str, Any],
+    results: list[CheckResult],
+) -> tuple[list[str], list[str]]:
+    """Return (newly_installed_names, newly_missing_names) compared to prev_state."""
+    prev_deps = prev_state.get("dependencies", {})
+    newly_installed: list[str] = []
+    newly_missing: list[str] = []
+
+    for r in results:
+        was_installed = bool(prev_deps.get(r.dep.dep_id, {}).get("installed", False))
+        if r.available and not was_installed:
+            newly_installed.append(r.dep.name)
+        elif not r.available and was_installed:
+            newly_missing.append(r.dep.name)
+
+    return newly_installed, newly_missing
+
+
 # --- Required dependency registry (matches notes/requirements.md) ---
 
 def build_dependencies() -> list[Dependency]:
     return [
         # 1. Runtime & Environment
         Dependency(
+            dep_id="python_runtime",
             name="Python 3.11+ & venv",
             category="Runtime & Environment",
             description="Python runtime with virtual environment support",
@@ -261,6 +389,7 @@ def build_dependencies() -> list[Dependency]:
         ),
         # 2. External Linux Programs
         Dependency(
+            dep_id="libreoffice",
             name="LibreOffice (soffice)",
             category="External Linux Programs",
             description="Office (DOCX/XLSX/PPTX/DOC/XLS/PPT) -> PDF & format normalization",
@@ -273,6 +402,7 @@ def build_dependencies() -> list[Dependency]:
             },
         ),
         Dependency(
+            dep_id="tesseract",
             name="Tesseract OCR",
             category="External Linux Programs",
             description="Offline OCR engine for scanned PDFs & images",
@@ -285,6 +415,7 @@ def build_dependencies() -> list[Dependency]:
             },
         ),
         Dependency(
+            dep_id="tesseract_eng",
             name="Tesseract English Data",
             category="External Linux Programs",
             description="English traineddata model for Tesseract OCR",
@@ -297,6 +428,7 @@ def build_dependencies() -> list[Dependency]:
             },
         ),
         Dependency(
+            dep_id="ghostscript",
             name="Ghostscript (gs)",
             category="External Linux Programs",
             description="PDF compression presets & optimization (also used by ocrmypdf)",
@@ -310,6 +442,7 @@ def build_dependencies() -> list[Dependency]:
         ),
         # 3. Linux Metric-Compatible Fonts
         Dependency(
+            dep_id="font_liberation",
             name="Liberation Fonts",
             category="Linux Metric-Compatible Fonts",
             description="Metric-compatible replacements for Arial / Times / Courier",
@@ -322,6 +455,7 @@ def build_dependencies() -> list[Dependency]:
             },
         ),
         Dependency(
+            dep_id="font_carlito",
             name="Carlito Font",
             category="Linux Metric-Compatible Fonts",
             description="Metric-compatible replacement for Calibri",
@@ -334,6 +468,7 @@ def build_dependencies() -> list[Dependency]:
             },
         ),
         Dependency(
+            dep_id="font_caladea",
             name="Caladea Font",
             category="Linux Metric-Compatible Fonts",
             description="Metric-compatible replacement for Cambria",
@@ -346,6 +481,7 @@ def build_dependencies() -> list[Dependency]:
             },
         ),
         Dependency(
+            dep_id="font_dejavu",
             name="DejaVu Fonts",
             category="Linux Metric-Compatible Fonts",
             description="Broad Unicode glyph coverage",
@@ -358,6 +494,7 @@ def build_dependencies() -> list[Dependency]:
             },
         ),
         Dependency(
+            dep_id="font_noto",
             name="Noto Fonts",
             category="Linux Metric-Compatible Fonts",
             description="Fallback multilingual Unicode fonts",
@@ -371,6 +508,7 @@ def build_dependencies() -> list[Dependency]:
         ),
         # 4. Python Libraries (All Required)
         Dependency(
+            dep_id="pymupdf",
             name="pymupdf (fitz)",
             category="Python Libraries",
             description="PDF -> Images, PDF extraction & merge/split/rotate",
@@ -378,6 +516,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="pymupdf",
         ),
         Dependency(
+            dep_id="pillow",
             name="pillow (PIL)",
             category="Python Libraries",
             description="Image <-> Image conversion, resize & color normalization",
@@ -385,6 +524,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="pillow",
         ),
         Dependency(
+            dep_id="img2pdf",
             name="img2pdf",
             category="Python Libraries",
             description="Lossless Images -> PDF wrapping without JPEG re-encoding",
@@ -392,6 +532,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="img2pdf",
         ),
         Dependency(
+            dep_id="pdf2docx",
             name="pdf2docx",
             category="Python Libraries",
             description="Digital PDF -> DOCX layout reconstruction",
@@ -399,6 +540,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="pdf2docx",
         ),
         Dependency(
+            dep_id="python_docx",
             name="python-docx",
             category="Python Libraries",
             description="Read & generate .docx files",
@@ -406,6 +548,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="python-docx",
         ),
         Dependency(
+            dep_id="openpyxl",
             name="openpyxl",
             category="Python Libraries",
             description="Read & generate .xlsx files",
@@ -413,6 +556,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="openpyxl",
         ),
         Dependency(
+            dep_id="python_pptx",
             name="python-pptx",
             category="Python Libraries",
             description="Read & generate .pptx files",
@@ -420,6 +564,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="python-pptx",
         ),
         Dependency(
+            dep_id="pdfplumber",
             name="pdfplumber",
             category="Python Libraries",
             description="Structured table extraction for digital PDF -> XLSX",
@@ -427,6 +572,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="pdfplumber",
         ),
         Dependency(
+            dep_id="pikepdf",
             name="pikepdf",
             category="Python Libraries",
             description="qpdf-backed PDF compression, encryption & metadata editing",
@@ -434,6 +580,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="pikepdf",
         ),
         Dependency(
+            dep_id="pytesseract",
             name="pytesseract",
             category="Python Libraries",
             description="Python interface to Tesseract OCR (Images/PDF -> text/DOCX)",
@@ -441,6 +588,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="pytesseract",
         ),
         Dependency(
+            dep_id="ocrmypdf",
             name="ocrmypdf",
             category="Python Libraries",
             description="Turns scanned image-only PDFs into searchable PDFs",
@@ -448,6 +596,7 @@ def build_dependencies() -> list[Dependency]:
             pip_pkg="ocrmypdf",
         ),
         Dependency(
+            dep_id="img2table",
             name="img2table",
             category="Python Libraries",
             description="Table/grid detection in images & scanned PDFs -> XLSX",
@@ -460,11 +609,10 @@ def build_dependencies() -> list[Dependency]:
 # --- Interactive live checking ---
 
 def run_checks(deps: list[Dependency], delay: float) -> list[CheckResult]:
+    reset_check_caches()
     results: list[CheckResult] = []
     current_category: str | None = None
     is_tty = sys.stdout.isatty()
-
-    print(bold("\nOffline Document Converter — Dependency Check\n"))
 
     for dep in deps:
         if dep.category != current_category:
@@ -551,18 +699,36 @@ def build_install_commands(
 
 
 def print_summary_and_prompt(
+    deps: list[Dependency],
     results: list[CheckResult],
+    state_existed: bool,
+    prev_state: dict[str, Any],
     check_only: bool,
+    delay: float,
 ) -> int:
+    pkg_mgr = detect_package_manager()
+    newly_installed, newly_missing = diff_installed_changes(prev_state, results)
+    save_state(results, pkg_mgr)
+
     missing = [r for r in results if not r.available]
 
+    if state_existed and newly_installed:
+        print(bold(green("\nNewly Installed Since Last Check:")))
+        for name in newly_installed:
+            print(f"  + {name}")
+
+    if state_existed and newly_missing:
+        print(bold(yellow("\nNo Longer Available Since Last Check:")))
+        for name in newly_missing:
+            print(f"  - {name}")
+
     if not missing:
-        print(bold(green("\nRESULT: Everything is installed and ready to go!")))
+        print(bold(green("\nRESULT: All dependencies are fulfilled and recorded in ./config/dependecies_state.json!")))
         return 0
 
-    print(bold(red("\nRESULT: NOT everything is installed yet.")))
+    print(bold(red("\nRESULT: NOT all dependencies are fulfilled yet.")))
+    print(dim(f"State updated: ./{STATE_FILE.relative_to(PROJECT_ROOT)}"))
 
-    pkg_mgr = detect_package_manager()
     sys_pkgs, py_pkgs, commands = build_install_commands(missing, results, pkg_mgr)
 
     print(bold("\nPackages Needed to Install:"))
@@ -602,10 +768,25 @@ def print_summary_and_prompt(
         proc = subprocess.run(cmd, check=False)
         if proc.returncode != 0:
             print(bold(red(f"\nCommand failed with exit code {proc.returncode}.")))
+            # Re-check and update state for any packages that DID install before failing
+            print(bold("\nRe-checking installed dependencies to update state file...\n"))
+            post_results = run_checks(deps, delay=0.0)
+            save_state(post_results, pkg_mgr)
             return proc.returncode
 
-    print(bold(green("\nInstallation complete! Re-run check_deps.py to verify everything is OK.")))
-    return 0
+    print(bold("\nRe-checking dependencies after installation...\n"))
+    post_results = run_checks(deps, delay=delay)
+    post_state = save_state(post_results, pkg_mgr)
+
+    if post_state["all_fulfilled"]:
+        print(bold(green("\nRESULT: All dependencies are now fulfilled and saved to ./config/dependecies_state.json!")))
+        return 0
+
+    still_missing = [r.dep.name for r in post_results if not r.available]
+    print(bold(red(f"\nRESULT: Updated ./config/dependecies_state.json, but {len(still_missing)} item(s) still missing:")))
+    for name in still_missing:
+        print(f"  - {name}")
+    return 1
 
 
 def parse_args() -> argparse.Namespace:
@@ -628,8 +809,27 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     deps = build_dependencies()
-    results = run_checks(deps, delay=0.0 if args.fast else 0.15)
-    return print_summary_and_prompt(results=results, check_only=args.check_only)
+    delay = 0.0 if args.fast else 0.15
+
+    print(bold("\nOffline Document Converter — Dependency Check"))
+    state_existed, prev_state = load_previous_state(deps)
+    if state_existed:
+        prev_installed = prev_state.get("summary", {}).get("installed", 0)
+        prev_total = prev_state.get("summary", {}).get("total", len(deps))
+        print(dim(f"State file found: ./config/dependecies_state.json (previous: {prev_installed}/{prev_total} installed)\n"))
+    else:
+        print(yellow("State file not found: ./config/dependecies_state.json"))
+        print(dim("Assuming all dependencies are not yet installed; running full checkup...\n"))
+
+    results = run_checks(deps, delay=delay)
+    return print_summary_and_prompt(
+        deps=deps,
+        results=results,
+        state_existed=state_existed,
+        prev_state=prev_state,
+        check_only=args.check_only,
+        delay=delay,
+    )
 
 
 if __name__ == "__main__":
