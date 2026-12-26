@@ -83,12 +83,16 @@ def run_fast_check(update_state: bool = True) -> dict[str, Any]:
     _prewarm_venv_modules()
 
     deps = check_deps.build_dependencies()
-    _, prev_state = check_deps.load_previous_state(deps)
+    state_existed, prev_state = check_deps.load_previous_state(deps)
 
     results: list[check_deps.CheckResult] = []
     for dep in deps:
         available, detail = dep.check_fn()
         results.append(check_deps.CheckResult(dep=dep, available=available, detail=detail))
+
+    if state_existed:
+        newly_installed, newly_missing = check_deps.diff_installed_changes(prev_state, results)
+        check_deps.log_dependency_changes("fast_checkDeps.py", newly_installed, newly_missing)
 
     pkg_mgr = check_deps.detect_package_manager()
     if update_state:

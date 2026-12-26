@@ -89,6 +89,8 @@ class CheckResult:
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = PROJECT_ROOT / "config"
 STATE_FILE = CONFIG_DIR / "core_state.json"
+LOGS_DIR = PROJECT_ROOT / "logs"
+DEPS_LOG_FILE = LOGS_DIR / "dependecies_logs.txt"
 VENV_DIR = PROJECT_ROOT / ".venv"
 VENV_PYTHON = VENV_DIR / "bin" / "python"
 
@@ -382,6 +384,51 @@ def diff_installed_changes(
             newly_missing.append(r.dep.name)
 
     return newly_installed, newly_missing
+
+
+def log_dependency_changes(
+    source: str,
+    newly_installed: list[str],
+    newly_missing: list[str],
+) -> None:
+    """Append dependency additions/removals to ./logs/dependecies_logs.txt."""
+    if not newly_installed and not newly_missing:
+        return
+
+    now = datetime.now()
+    months = (
+        "",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    )
+    date_tag = f"{now.year}:{months[now.month]}:{now.day:02d}"
+    sections: list[str] = []
+
+    if newly_installed:
+        lines = ["Newly Installed last check:"]
+        lines.extend(f"  + {name}" for name in newly_installed)
+        sections.append("\n".join(lines))
+
+    if newly_missing:
+        lines = ["No Longer Available last check:"]
+        lines.extend(f"  - {name}" for name in newly_missing)
+        sections.append("\n".join(lines))
+
+    entry = f"[{date_tag}] - {source}\n" + "\n\n".join(sections) + "\n\n"
+
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    with DEPS_LOG_FILE.open("a", encoding="utf-8") as fh:
+        fh.write(entry)
 
 
 # --- Required dependency registry (matches notes/requirements.md) ---
@@ -727,22 +774,14 @@ def print_summary_and_prompt(
 
     missing = [r for r in results if not r.available]
 
-    if state_existed and newly_installed:
-        print(bold(green("\nNewly Installed Since Last Check:")))
-        for name in newly_installed:
-            print(f"  + {name}")
-
-    if state_existed and newly_missing:
-        print(bold(yellow("\nNo Longer Available Since Last Check:")))
-        for name in newly_missing:
-            print(f"  - {name}")
+    if state_existed:
+        log_dependency_changes("check_deps.py", newly_installed, newly_missing)
 
     if not missing:
         print(bold(green("\nRESULT: All dependencies are fulfilled and recorded in ./config/core_state.json!")))
         return 0
 
     print(bold(red("\nRESULT: NOT all dependencies are fulfilled yet.")))
-    print(dim(f"State updated: ./{STATE_FILE.relative_to(PROJECT_ROOT)}"))
 
     sys_pkgs, py_pkgs, commands = build_install_commands(missing, results, pkg_mgr)
 
@@ -786,11 +825,15 @@ def print_summary_and_prompt(
             # Re-check and update state for any packages that DID install before failing
             print(bold("\nRe-checking installed dependencies to update state file...\n"))
             post_results = run_checks(deps, delay=0.0)
+            post_installed, post_missing = diff_installed_changes(current_state, post_results)
+            log_dependency_changes("check_deps.py", post_installed, post_missing)
             save_state(post_results, pkg_mgr, prev_state=current_state)
             return proc.returncode
 
     print(bold("\nRe-checking dependencies after installation...\n"))
     post_results = run_checks(deps, delay=delay)
+    post_installed, post_missing = diff_installed_changes(current_state, post_results)
+    log_dependency_changes("check_deps.py", post_installed, post_missing)
     post_state = save_state(post_results, pkg_mgr, prev_state=current_state)
 
     if post_state["package_fulfilled"]:
