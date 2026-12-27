@@ -87,20 +87,6 @@ def prompt_target_format(src: Path) -> TargetFormat | None:
             return menu[choice]
         print(yellow(f"Invalid selection. Enter 1-{len(available)}, or 0 to go back."))
 
-
-def prompt_image_docx_mode() -> str:
-    print(bold("\nHow should the image be converted to DOCX?"))
-    print(f"  [{cyan('1')}] OCR text into editable paragraphs (Tesseract)")
-    print(f"  [{cyan('2')}] Embed image directly onto a Word page")
-    while True:
-        choice = input(bold("Mode [1]: ")).strip() or "1"
-        if choice == "1":
-            return "ocr"
-        if choice == "2":
-            return "embed"
-        print(yellow("Enter 1 or 2."))
-
-
 def prompt_output_path(src: Path, target_ext: str) -> Path:
     default_path = unique_path(src.with_suffix(target_ext))
     raw = input(bold(f"\nOutput path [{dim(str(default_path))}]: ")).strip()
@@ -136,7 +122,7 @@ def main() -> int:
 
             image_docx_mode = "ocr"
             if ext_group(src.suffix) == "image" and target.group == "word":
-                image_docx_mode = prompt_image_docx_mode()
+                image_docx_mode = "ocr"
 
             dest = prompt_output_path(src, target.ext)
 
