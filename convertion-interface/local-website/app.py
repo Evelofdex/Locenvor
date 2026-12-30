@@ -45,6 +45,9 @@ SERVER_URL = f"http://localhost:{PORT}"
 MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 MAX_STORED_JOBS = 20
 MAX_JOB_AGE_SEC = 3600
+SETTINGS_FILE = PROJECT_ROOT / "config" / "settings.json"
+VALID_THEMES = {"light", "dark"}
+DEFAULT_SETTINGS: dict[str, Any] = {"theme": "light"}
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -63,6 +66,60 @@ JOBS: dict[str, dict[str, Any]] = {}
 JOBS_LOCK = threading.Lock()
 _SERVER: BaseWSGIServer | None = None
 _SERVER_LOCK = threading.Lock()
+_SETTINGS_LOCK = threading.Lock()
+_SETTINGS: dict[str, Any] = dict(DEFAULT_SETTINGS)
+
+
+def _write_settings_file(data: dict[str, Any]) -> None:
+    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS_FILE.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def load_or_init_settings() -> dict[str, Any]:
+    with _SETTINGS_LOCK:
+        if SETTINGS_FILE.is_file():
+            try:
+                loaded = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+                if not isinstance(loaded, dict):
+                    raise ValueError("settings.json root must be an object")
+            except (OSError, json.JSONDecodeError, ValueError):
+                merged = dict(DEFAULT_SETTINGS)
+                _write_settings_file(merged)
+                _SETTINGS.clear()
+                _SETTINGS.update(merged)
+                return dict(_SETTINGS)
+
+            merged = {**DEFAULT_SETTINGS, **loaded}
+            theme = str(merged.get("theme", "light")).strip().lower()
+            merged["theme"] = theme if theme in VALID_THEMES else "light"
+            _SETTINGS.clear()
+            _SETTINGS.update(merged)
+            return dict(_SETTINGS)
+
+        merged = dict(DEFAULT_SETTINGS)
+        _write_settings_file(merged)
+        _SETTINGS.clear()
+        _SETTINGS.update(merged)
+        return dict(_SETTINGS)
+
+
+def save_settings(updates: dict[str, Any] | None = None) -> dict[str, Any]:
+    with _SETTINGS_LOCK:
+        current = dict(DEFAULT_SETTINGS)
+        current.update(_SETTINGS)
+        theme = str(current.get("theme", "light")).strip().lower()
+        current["theme"] = theme if theme in VALID_THEMES else "light"
+
+        if isinstance(updates, dict) and "theme" in updates:
+            new_theme = str(updates["theme"]).strip().lower()
+            if new_theme not in VALID_THEMES:
+                raise ValueError(f"Invalid theme: '{updates['theme']}'. Expected 'light' or 'dark'.")
+            current["theme"] = new_theme
+
+        _SETTINGS.clear()
+        _SETTINGS.update(current)
+        _write_settings_file(current)
+        return dict(_SETTINGS)
 
 
 def _python_bin() -> str:
@@ -189,7 +246,29 @@ def handle_file_too_large(_err: Any) -> tuple[Any, int]:
 
 @app.get("/")
 def index() -> str:
-    return render_template("index.html", formats_json=json.dumps(_formats_payload()))
+    settings = load_or_init_settings()
+    return render_template(
+        "index.html",
+        formats_json=json.dumps(_formats_payload()),
+        initial_theme=settings["theme"],
+    )
+
+
+@app.get("/api/settings")
+def api_get_settings() -> Any:
+    return jsonify(load_or_init_settings())
+
+
+@app.post("/api/settings")
+def api_update_settings() -> tuple[Any, int]:
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict) or "theme" not in payload:
+        return jsonify({"ok": False, "error": "Missing 'theme' field."}), 400
+    try:
+        saved = save_settings({"theme": payload["theme"]})
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    return jsonify({"ok": True, "settings": saved}), 200
 
 
 @app.get("/api/formats")
@@ -419,6 +498,11 @@ def _shutdown_server() -> None:
 
 @app.post("/api/shutdown")
 def api_shutdown() -> tuple[Any, int]:
+    payload = request.get_json(silent=True) or {}
+    if isinstance(payload, dict) and str(payload.get("theme", "")).strip().lower() in VALID_THEMES:
+        save_settings({"theme": payload["theme"]})
+    else:
+        save_settings()
     timer = threading.Timer(0.2, _shutdown_server)
     timer.daemon = True
     timer.start()
@@ -451,8 +535,10 @@ def _open_browser_when_ready(host: str, port: int, url: str) -> None:
 
 def main() -> int:
     global _SERVER
+    settings = load_or_init_settings()
     print(f"\n=== Offline Document Converter (Local Web UI) ===")
     print(f"  URL: {SERVER_URL}")
+    print(f"  Theme: {settings['theme']} ({SETTINGS_FILE})")
     print("  Mode: 100% offline local Flask server (wraps core.py CLI)")
     print("  Press Ctrl+C (or click 'Close site') to stop.\n")
 
@@ -477,6 +563,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        save_settings()
         with _SERVER_LOCK:
             _SERVER = None
         server.server_close()

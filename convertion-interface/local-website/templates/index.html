@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="{{ initial_theme }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -16,6 +16,16 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button
+          id="theme-toggle-btn"
+          type="button"
+          class="btn-theme-toggle"
+          aria-label="Toggle dark or light mode"
+          aria-pressed="{{ 'true' if initial_theme == 'dark' else 'false' }}"
+        >
+          <span id="theme-toggle-icon" class="theme-icon" aria-hidden="true"></span>
+          <span id="theme-toggle-label">{{ 'Light mode' if initial_theme == 'dark' else 'Dark mode' }}</span>
+        </button>
         <button id="close-site-btn" type="button" class="btn-close-site">Close site</button>
       </div>
     </div>
@@ -23,10 +33,10 @@
 
   <main class="container">
     <div class="workspace">
-      <section class="card" aria-label="Source Input">
+      <section class="card" aria-label="Choose file">
         <div class="card-header">
           <div class="step-badge">1</div>
-          <h2 class="card-title">Source Input</h2>
+          <h2 class="card-title">Choose file</h2>
         </div>
 
         <div>
@@ -73,7 +83,7 @@
         </div>
       </section>
 
-      <section class="card" aria-label="Output and Download">
+      <section class="card" aria-label="Choose file type and download">
         <div class="card-header">
           <div class="step-badge">2</div>
           <h2 class="card-title">Output &amp; Download</h2>

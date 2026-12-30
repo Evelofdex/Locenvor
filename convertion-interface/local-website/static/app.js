@@ -5,6 +5,7 @@
   const TARGET_FORMATS = FORMATS.target_formats || [];
 
   const state = {
+    theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
     manualMode: false,
     sourceGroup: null,
     file: null,
@@ -34,7 +35,74 @@
   const imageEngineBox = document.getElementById("image-engine-box");
   const convertBtn = document.getElementById("convert-btn");
   const outputBox = document.getElementById("output-box");
+  const themeToggleBtn = document.getElementById("theme-toggle-btn");
+  const themeToggleIcon = document.getElementById("theme-toggle-icon");
+  const themeToggleLabel = document.getElementById("theme-toggle-label");
   const closeSiteBtn = document.getElementById("close-site-btn");
+
+  function renderThemeIcon(theme) {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+
+    if (theme === "dark") {
+      const circle = document.createElementNS(svgNS, "circle");
+      circle.setAttribute("cx", "12");
+      circle.setAttribute("cy", "12");
+      circle.setAttribute("r", "4");
+      svg.appendChild(circle);
+      const rays = [
+        ["12", "2", "12", "4"],
+        ["12", "20", "12", "22"],
+        ["4.93", "4.93", "6.34", "6.34"],
+        ["17.66", "17.66", "19.07", "19.07"],
+        ["2", "12", "4", "12"],
+        ["20", "12", "22", "12"],
+        ["6.34", "17.66", "4.93", "19.07"],
+        ["19.07", "4.93", "17.66", "6.34"],
+      ];
+      for (const [x1, y1, x2, y2] of rays) {
+        const line = document.createElementNS(svgNS, "line");
+        line.setAttribute("x1", x1);
+        line.setAttribute("y1", y1);
+        line.setAttribute("x2", x2);
+        line.setAttribute("y2", y2);
+        svg.appendChild(line);
+      }
+    } else {
+      const path = document.createElementNS(svgNS, "path");
+      path.setAttribute("d", "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z");
+      svg.appendChild(path);
+    }
+
+    themeToggleIcon.replaceChildren(svg);
+  }
+
+  function applyTheme(theme) {
+    const valid = theme === "dark" ? "dark" : "light";
+    state.theme = valid;
+    document.documentElement.dataset.theme = valid;
+    themeToggleBtn.setAttribute("aria-pressed", valid === "dark" ? "true" : "false");
+    themeToggleLabel.textContent = valid === "dark" ? "Light mode" : "Dark mode";
+    renderThemeIcon(valid);
+  }
+
+  function toggleTheme() {
+    const nextTheme = state.theme === "dark" ? "light" : "dark";
+    applyTheme(nextTheme);
+    fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme: nextTheme }),
+    }).catch(() => {});
+  }
 
   function allSupportedExtensions() {
     const seen = new Set();
@@ -520,7 +588,11 @@
     closeSiteBtn.disabled = true;
     closeSiteBtn.textContent = "Closing...";
     try {
-      await fetch("/api/shutdown", { method: "POST" });
+      await fetch("/api/shutdown", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: state.theme }),
+      });
     } catch (_err) {
       // Connection may close as the local server exits cleanly.
     }
@@ -547,7 +619,9 @@
     }
   }
 
+  themeToggleBtn.addEventListener("click", toggleTheme);
   closeSiteBtn.addEventListener("click", closeSite);
 
+  applyTheme(state.theme);
   updateUI();
 })();
