@@ -584,7 +584,78 @@
 
   convertBtn.addEventListener("click", runConversion);
 
+  const tabId =
+    window.crypto && typeof window.crypto.randomUUID === "function"
+      ? window.crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  let isShuttingDown = false;
+  let leaveSent = false;
+  let heartbeatTimer = null;
+
+  function sendPing() {
+    if (isShuttingDown) return;
+    fetch("/api/client/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tab_id: tabId }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  function startHeartbeat() {
+    if (heartbeatTimer !== null) {
+      window.clearInterval(heartbeatTimer);
+    }
+    sendPing();
+    heartbeatTimer = window.setInterval(sendPing, 2000);
+  }
+
+  function sendLeave() {
+    if (isShuttingDown || leaveSent) return;
+    leaveSent = true;
+    if (heartbeatTimer !== null) {
+      window.clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+
+    const payload = JSON.stringify({ tab_id: tabId, theme: state.theme });
+    const sent =
+      navigator.sendBeacon &&
+      navigator.sendBeacon(
+        "/api/client/leave",
+        new Blob([payload], { type: "application/json" })
+      );
+
+    if (!sent) {
+      fetch("/api/client/leave", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    }
+  }
+
+  window.addEventListener("pagehide", sendLeave);
+  window.addEventListener("beforeunload", sendLeave);
+  window.addEventListener("pageshow", (evt) => {
+    if (evt.persisted && !isShuttingDown) {
+      leaveSent = false;
+      startHeartbeat();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !isShuttingDown) {
+      sendPing();
+    }
+  });
+
   async function closeSite() {
+    isShuttingDown = true;
+    if (heartbeatTimer !== null) {
+      window.clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
     closeSiteBtn.disabled = true;
     closeSiteBtn.textContent = "Closing...";
     try {
@@ -624,4 +695,5 @@
 
   applyTheme(state.theme);
   updateUI();
+  startHeartbeat();
 })();

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from flask import Flask, jsonify, render_template, request, send_file
-from werkzeug.serving import BaseWSGIServer, make_server
+from werkzeug.serving import BaseWSGIServer, WSGIRequestHandler, make_server
 
 WEB_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = WEB_DIR.parent.parent
@@ -48,6 +48,9 @@ MAX_JOB_AGE_SEC = 3600
 SETTINGS_FILE = PROJECT_ROOT / "config" / "settings.json"
 VALID_THEMES = {"light", "dark"}
 DEFAULT_SETTINGS: dict[str, Any] = {"theme": "light"}
+CLIENT_HEARTBEAT_TIMEOUT_SEC = 8.0
+CLIENT_LEAVE_GRACE_SEC = 2.5
+WATCHDOG_POLL_SEC = 0.5
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -68,6 +71,21 @@ _SERVER: BaseWSGIServer | None = None
 _SERVER_LOCK = threading.Lock()
 _SETTINGS_LOCK = threading.Lock()
 _SETTINGS: dict[str, Any] = dict(DEFAULT_SETTINGS)
+
+_CLIENTS_LOCK = threading.Lock()
+_ACTIVE_CLIENTS: dict[str, float] = {}
+_EVER_HAD_CLIENT = False
+_LAST_PAGE_LOAD = 0.0
+_LAST_LEAVE_AT = 0.0
+_ACTIVE_CONVERSIONS = 0
+_STOP_WATCHDOG = threading.Event()
+
+
+class _QuietPingHandler(WSGIRequestHandler):
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        if getattr(self, "path", "").startswith("/api/client/"):
+            return
+        super().log_request(code, size)
 
 
 def _write_settings_file(data: dict[str, Any]) -> None:
@@ -246,6 +264,10 @@ def handle_file_too_large(_err: Any) -> tuple[Any, int]:
 
 @app.get("/")
 def index() -> str:
+    global _EVER_HAD_CLIENT, _LAST_PAGE_LOAD
+    with _CLIENTS_LOCK:
+        _EVER_HAD_CLIENT = True
+        _LAST_PAGE_LOAD = time.monotonic()
     settings = load_or_init_settings()
     return render_template(
         "index.html",
@@ -375,6 +397,9 @@ def api_convert() -> tuple[Any, int]:
     )
 
     started = time.perf_counter()
+    global _ACTIVE_CONVERSIONS
+    with _CLIENTS_LOCK:
+        _ACTIVE_CONVERSIONS += 1
     try:
         proc = subprocess.run(
             cmd,
@@ -387,6 +412,9 @@ def api_convert() -> tuple[Any, int]:
     except OSError as exc:
         shutil.rmtree(job_dir, ignore_errors=True)
         return jsonify({"ok": False, "error": f"Failed to run converter CLI: {exc}"}), 500
+    finally:
+        with _CLIENTS_LOCK:
+            _ACTIVE_CONVERSIONS = max(0, _ACTIVE_CONVERSIONS - 1)
     elapsed_sec = round(time.perf_counter() - started, 2)
 
     if proc.returncode != 0:
@@ -496,6 +524,63 @@ def _shutdown_server() -> None:
         srv.shutdown()
 
 
+@app.post("/api/client/ping")
+def api_client_ping() -> tuple[Any, int]:
+    global _EVER_HAD_CLIENT
+    payload = request.get_json(force=True, silent=True) or {}
+    tab_id = str(payload.get("tab_id", "")).strip() if isinstance(payload, dict) else ""
+    if tab_id:
+        with _CLIENTS_LOCK:
+            _ACTIVE_CLIENTS[tab_id] = time.monotonic()
+            _EVER_HAD_CLIENT = True
+    return jsonify({"ok": True}), 200
+
+
+@app.post("/api/client/leave")
+def api_client_leave() -> tuple[Any, int]:
+    global _LAST_LEAVE_AT
+    payload = request.get_json(force=True, silent=True) or {}
+    if isinstance(payload, dict):
+        theme = str(payload.get("theme", "")).strip().lower()
+        if theme in VALID_THEMES:
+            save_settings({"theme": theme})
+        tab_id = str(payload.get("tab_id", "")).strip()
+        with _CLIENTS_LOCK:
+            if tab_id:
+                _ACTIVE_CLIENTS.pop(tab_id, None)
+            _LAST_LEAVE_AT = time.monotonic()
+    return jsonify({"ok": True}), 200
+
+
+def _check_clients_and_maybe_shutdown(now: float | None = None) -> bool:
+    ts = time.monotonic() if now is None else now
+    with _CLIENTS_LOCK:
+        stale = [
+            tid for tid, last_seen in _ACTIVE_CLIENTS.items()
+            if (ts - last_seen) > CLIENT_HEARTBEAT_TIMEOUT_SEC
+        ]
+        for tid in stale:
+            _ACTIVE_CLIENTS.pop(tid, None)
+
+        if not _EVER_HAD_CLIENT:
+            return False
+        if _ACTIVE_CLIENTS:
+            return False
+        if _ACTIVE_CONVERSIONS > 0:
+            return False
+
+        idle_since = max(_LAST_LEAVE_AT, _LAST_PAGE_LOAD)
+        return (ts - idle_since) >= CLIENT_LEAVE_GRACE_SEC
+
+
+def _client_watchdog() -> None:
+    while not _STOP_WATCHDOG.wait(WATCHDOG_POLL_SEC):
+        if _check_clients_and_maybe_shutdown():
+            print("\nAll browser tabs closed. Stopping local server...")
+            _shutdown_server()
+            break
+
+
 @app.post("/api/shutdown")
 def api_shutdown() -> tuple[Any, int]:
     payload = request.get_json(silent=True) or {}
@@ -534,16 +619,30 @@ def _open_browser_when_ready(host: str, port: int, url: str) -> None:
 
 
 def main() -> int:
-    global _SERVER
+    global _SERVER, _EVER_HAD_CLIENT, _LAST_PAGE_LOAD, _LAST_LEAVE_AT, _ACTIVE_CONVERSIONS
     settings = load_or_init_settings()
     print(f"\n=== Offline Document Converter (Local Web UI) ===")
     print(f"  URL: {SERVER_URL}")
     print(f"  Theme: {settings['theme']} ({SETTINGS_FILE})")
     print("  Mode: 100% offline local Flask server (wraps core.py CLI)")
-    print("  Press Ctrl+C (or click 'Close site') to stop.\n")
+    print("  Close all browser tabs, click 'Close site', or press Ctrl+C to stop.\n")
+
+    with _CLIENTS_LOCK:
+        _ACTIVE_CLIENTS.clear()
+        _EVER_HAD_CLIENT = False
+        _LAST_PAGE_LOAD = 0.0
+        _LAST_LEAVE_AT = 0.0
+        _ACTIVE_CONVERSIONS = 0
+    _STOP_WATCHDOG.clear()
 
     try:
-        server = make_server(HOST, PORT, app, threaded=True)
+        server = make_server(
+            HOST,
+            PORT,
+            app,
+            threaded=True,
+            request_handler=_QuietPingHandler,
+        )
     except OSError as exc:
         print(f"Error: Could not start server on {SERVER_URL}: {exc}", file=sys.stderr)
         return 1
@@ -558,11 +657,18 @@ def main() -> int:
     )
     opener.start()
 
+    watchdog = threading.Thread(
+        target=_client_watchdog,
+        daemon=True,
+    )
+    watchdog.start()
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        _STOP_WATCHDOG.set()
         save_settings()
         with _SERVER_LOCK:
             _SERVER = None
