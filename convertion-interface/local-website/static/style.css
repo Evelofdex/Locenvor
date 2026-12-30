@@ -103,16 +103,6 @@ body {
   margin: 0;
 }
 
-.offline-pill {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--green);
-  background: var(--green-bg);
-  border: 1px solid var(--green-border);
-  padding: 5px 12px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
 
 .topbar-actions {
   display: flex;
