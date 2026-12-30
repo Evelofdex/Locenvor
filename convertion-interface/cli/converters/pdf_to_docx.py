@@ -192,17 +192,20 @@ def _patched_pdf2docx():
     from docx.shared import Pt
     from pdf2docx.common.Collection import Collection
     from pdf2docx.common.docx import set_columns
+    from pdf2docx.image.ImagesExtractor import ImagesExtractor
     from pdf2docx.image.ImageSpan import ImageSpan
     from pdf2docx.layout.Column import Column
     from pdf2docx.layout.Section import Section
     from pdf2docx.page.RawPage import RawPage
     from pdf2docx.text.Spans import Spans
     from pdf2docx.text.TextSpan import TextSpan
+    import pymupdf
 
     orig_spans_restore = Spans.restore
     orig_parse_section = RawPage.parse_section
     orig_create_section = RawPage._create_section
     orig_section_make_docx = Section.make_docx
+    orig_extract_images = ImagesExtractor.extract_images
 
     def patched_spans_restore(self, raws: list):
         has_content = [
@@ -400,10 +403,51 @@ def _patched_pdf2docx():
 
             column.make_docx(doc)
 
+    def patched_extract_images(self, clip_image_res_ratio: float = 3.0):
+        images = orig_extract_images(self, clip_image_res_ratio)
+        existing = [pymupdf.Rect(im["bbox"]) for im in images if im.get("bbox")]
+        cropbox = self._page.cropbox
+
+        for info in self._page.get_image_info(xrefs=True):
+            raw_bbox = info.get("bbox")
+            if not raw_bbox:
+                continue
+            bbox = pymupdf.Rect(raw_bbox) & cropbox
+            if bbox.is_empty or bbox.width < 8 or bbox.height < 8 or bbox.get_area() <= 16:
+                continue
+            if any(
+                (bbox & ex).get_area() / max(1e-6, bbox.get_area()) > 0.5
+                for ex in existing
+            ):
+                continue
+
+            has_overlapping_text = bool(self._page.get_text("text", clip=bbox).strip())
+            if not has_overlapping_text:
+                clip_bbox = bbox * self._page.rotation_matrix if self._page.rotation else bbox
+                clip_bbox = self._page.rect & clip_bbox
+                if clip_bbox.is_empty:
+                    continue
+                pix = self._page.get_pixmap(
+                    clip=clip_bbox,
+                    matrix=pymupdf.Matrix(clip_image_res_ratio, clip_image_res_ratio),
+                    alpha=False,
+                )
+                raw_dict = self._to_raw_dict(pix, bbox)
+            else:
+                raw_dict = self.clip_page_to_dict(
+                    bbox, rm_image=False, clip_image_res_ratio=clip_image_res_ratio
+                )
+
+            images.append(raw_dict)
+            existing.append(bbox)
+
+        return images
+
     Spans.restore = patched_spans_restore
     RawPage.parse_section = patched_parse_section
     RawPage._create_section = patched_create_section
     Section.make_docx = patched_section_make_docx
+    ImagesExtractor.extract_images = patched_extract_images
     try:
         yield
     finally:
@@ -411,6 +455,7 @@ def _patched_pdf2docx():
         RawPage.parse_section = orig_parse_section
         RawPage._create_section = orig_create_section
         Section.make_docx = orig_section_make_docx
+        ImagesExtractor.extract_images = orig_extract_images
 
 
 def _tighten_multicol_spacing(docx_path: Path) -> None:
