@@ -34,6 +34,7 @@ def convert_file(
     dest: Path,
     runner: StepRunner,
     image_docx_mode: str = "ocr",
+    overwrite: bool = False,
 ) -> list[Path]:
     """
     Route any supported source file to any supported target format, running
@@ -93,43 +94,64 @@ def convert_file(
 
         # 4. Office -> PDF (direct via LibreOffice, handles legacy .doc/.xls/.ppt too)
         if src_group in {"word", "excel", "powerpoint"} and target_group == "pdf":
+            lo_src = src
+            if src_ext == ".xlsx":
+                lo_src = runner.run(
+                    "Applying fit-to-page print layout for XLSX",
+                    lambda: common.prepare_xlsx_for_pdf(src, tmp_dir),
+                )
             produced = runner.run(
                 f"Rendering {src_ext.upper()} to PDF via LibreOffice",
-                lambda: common.libreoffice_convert(src, "pdf", tmp_dir, lo_profile),
+                lambda: common.libreoffice_convert(lo_src, "pdf", tmp_dir, lo_profile),
             )
             runner.run("Saving output PDF", lambda: shutil.move(str(produced), str(dest)))
             return [dest]
 
         # 5. Office -> Image (chained: Office -> PDF -> Image)
         if src_group in {"word", "excel", "powerpoint"} and target_group == "image":
+            lo_src = src
+            if src_ext == ".xlsx":
+                lo_src = runner.run(
+                    "Applying fit-to-page print layout for XLSX",
+                    lambda: common.prepare_xlsx_for_pdf(src, tmp_dir),
+                )
             mid_pdf = runner.run(
                 f"Rendering {src_ext.upper()} to intermediate PDF via LibreOffice",
-                lambda: common.libreoffice_convert(src, "pdf", tmp_dir, lo_profile),
+                lambda: common.libreoffice_convert(lo_src, "pdf", tmp_dir, lo_profile),
             )
             return runner.run(
                 f"Rasterizing PDF pages to {target_ext.upper()} via PyMuPDF",
-                lambda: pdf_to_image.convert(mid_pdf, dest, target_ext),
+                lambda: pdf_to_image.convert(mid_pdf, dest, target_ext, overwrite=overwrite),
             )
 
         # 6. PDF -> Image
         if src_group == "pdf" and target_group == "image":
             return runner.run(
                 f"Rasterizing PDF pages to {target_ext.upper()} via PyMuPDF",
-                lambda: pdf_to_image.convert(src, dest, target_ext),
+                lambda: pdf_to_image.convert(src, dest, target_ext, overwrite=overwrite),
             )
 
-        # 7. PDF -> DOCX (chained OCR if scanned -> pdf2docx editable text + bullet cleanup)
+        # 7. PDF -> DOCX (hybrid per-page OCR if any page is scanned -> pdf2docx + bullet cleanup)
         if src_group == "pdf" and target_group == "word":
-            has_text = runner.run(
-                "Inspecting PDF text layer via PyMuPDF",
-                lambda: common.pdf_has_text(src),
+            scanned_pages = runner.run(
+                "Inspecting PDF pages for scanned content via PyMuPDF",
+                lambda: common.pdf_scanned_page_indices(src),
             )
             work_pdf = src
-            if not has_text:
+            if scanned_pages:
                 ocr_out = tmp_dir / f"{src.stem}_ocr.pdf"
+                all_scanned = runner.run(
+                    "Checking whether PDF is fully or partially scanned",
+                    lambda: not common.pdf_has_text(src),
+                )
+                msg = (
+                    "Scanned PDF detected — running OCRmyPDF + Tesseract"
+                    if all_scanned
+                    else f"Hybrid PDF detected ({len(scanned_pages)} scanned page(s)) — running OCRmyPDF (skip_text)"
+                )
                 work_pdf = runner.run(
-                    "Scanned PDF detected — running OCRmyPDF + Tesseract",
-                    lambda: common.ocr_pdf(src, ocr_out),
+                    msg,
+                    lambda: common.ocr_pdf(src, ocr_out, skip_text=not all_scanned, deskew=True),
                 )
             runner.run(
                 "Reconstructing DOCX layout via pdf2docx",
@@ -141,20 +163,15 @@ def convert_file(
             )
             return [dest]
 
-        # 8. PDF -> XLSX
+        # 8. PDF -> XLSX (per-page digital + scanned hybrid extraction)
         if src_group == "pdf" and target_group == "excel":
-            has_text = runner.run(
-                "Inspecting PDF text layer via PyMuPDF",
-                lambda: common.pdf_has_text(src),
-            )
-            label = (
-                "Extracting tables via pdfplumber -> openpyxl"
-                if has_text
-                else "Scanned PDF detected — extracting tables via img2table + Tesseract"
+            scanned_pages = runner.run(
+                "Inspecting PDF pages for scanned content via PyMuPDF",
+                lambda: common.pdf_scanned_page_indices(src),
             )
             return runner.run(
-                label,
-                lambda: pdf_to_xlsx.convert(src, dest, is_scanned=not has_text),
+                "Extracting digital & scanned PDF tables -> XLSX",
+                lambda: pdf_to_xlsx.convert(src, dest, is_scanned=bool(scanned_pages)),
             )
 
         # 9. PDF -> PPTX

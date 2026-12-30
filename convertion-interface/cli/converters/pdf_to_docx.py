@@ -59,11 +59,26 @@ def cleanup_docx_bullets(docx_path: Path) -> None:
 
 
 def convert(pdf_path: Path, dest: Path) -> list[Path]:
+    import tempfile
+    import pymupdf
     from pdf2docx import Converter
 
-    cv = Converter(str(pdf_path))
-    try:
-        cv.convert(str(dest), parse_stream_table=False)
-    finally:
-        cv.close()
+    src_for_cv = pdf_path
+    with tempfile.TemporaryDirectory(prefix="pdf2docx_") as td:
+        doc = pymupdf.open(pdf_path)
+        try:
+            has_widgets_or_annots = any(page.first_widget or page.first_annot for page in doc)
+            if has_widgets_or_annots:
+                baked = Path(td) / f"{pdf_path.stem}_baked.pdf"
+                doc.bake(annots=True, widgets=True)
+                doc.save(str(baked))
+                src_for_cv = baked
+        finally:
+            doc.close()
+
+        cv = Converter(str(src_for_cv))
+        try:
+            cv.convert(str(dest), parse_stream_table=False)
+        finally:
+            cv.close()
     return [dest]

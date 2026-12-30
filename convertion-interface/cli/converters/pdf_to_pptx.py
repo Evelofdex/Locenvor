@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 
-def convert(pdf_path: Path, dest: Path, tmp_dir: Path, dpi: int = 180) -> list[Path]:
+def convert(pdf_path: Path, dest: Path, tmp_dir: Path, dpi: int = 200) -> list[Path]:
     import pymupdf
     from pptx import Presentation
     from pptx.util import Inches

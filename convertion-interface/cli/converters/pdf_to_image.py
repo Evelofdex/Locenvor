@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from converters.common import save_pillow_image
 from formats import unique_path
 
 
-def convert(pdf_path: Path, dest: Path, target_ext: str, dpi: int = 200) -> list[Path]:
+def convert(
+    pdf_path: Path,
+    dest: Path,
+    target_ext: str,
+    dpi: int = 200,
+    overwrite: bool = False,
+) -> list[Path]:
     import pymupdf
     from PIL import Image
 
@@ -29,7 +36,13 @@ def convert(pdf_path: Path, dest: Path, target_ext: str, dpi: int = 200) -> list
             outputs.append(dest)
             return outputs
 
-        out_folder = unique_path(dest.parent / f"{dest.stem}_pages")
+        base_folder = dest.parent / f"{dest.stem}_pages"
+        if overwrite:
+            if base_folder.exists():
+                shutil.rmtree(base_folder)
+            out_folder = base_folder
+        else:
+            out_folder = unique_path(base_folder)
         out_folder.mkdir(parents=True, exist_ok=True)
         for idx, page in enumerate(doc, start=1):
             pix = page.get_pixmap(matrix=matrix, alpha=False)

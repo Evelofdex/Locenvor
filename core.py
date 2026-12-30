@@ -51,18 +51,22 @@ def needs_first_setup(state: dict[str, Any] | None) -> bool:
     return not bool(state.get("first_setup_fulfilled", False))
 
 
-def run_app(deps_state: dict[str, Any]) -> int:
+def run_app(deps_state: dict[str, Any] | None, cli_args: list[str] | None = None) -> int:
     """Launch cli_method.py inside .venv once dependencies are verified."""
     if not CLI_SCRIPT.is_file():
         print(f"Error: {CLI_SCRIPT.name} not found.", file=sys.stderr)
         return 1
 
     python_bin = str(VENV_PYTHON) if VENV_PYTHON.is_file() else sys.executable
-    proc = subprocess.run([python_bin, str(CLI_SCRIPT)], check=False)
+    proc = subprocess.run([python_bin, str(CLI_SCRIPT), *(cli_args or [])], check=False)
     return proc.returncode
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if "-h" in args or "--help" in args:
+        return run_app(None, args)
+
     state = load_core_state()
 
     if needs_first_setup(state):
@@ -75,7 +79,7 @@ def main() -> int:
         # Silent fast check: returns deps_state if OK, or warns and exits core.py if missing
         deps_state = fast_checkDeps.verify_or_stop()
 
-    return run_app(deps_state)
+    return run_app(deps_state, args)
 
 
 if __name__ == "__main__":

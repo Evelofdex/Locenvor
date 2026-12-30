@@ -9,7 +9,9 @@ and the dedicated converter modules under ./converters/.
 
 from __future__ import annotations
 
+import argparse
 import logging
+import sys
 import warnings
 from pathlib import Path
 
@@ -101,7 +103,176 @@ def prompt_output_path(src: Path, target_ext: str) -> Path:
     return chosen
 
 
-def main() -> int:
+def _parse_targets(raw_targets: list[str], src_ext: str) -> list[str]:
+    supported = {fmt.ext for fmt in TARGET_FORMATS}
+    tokens: list[str] = []
+    for item in raw_targets:
+        for part in item.split(","):
+            tok = part.strip().lower()
+            if tok:
+                tokens.append(tok)
+
+    if not tokens:
+        raise ValueError("No target format specified.")
+
+    expanded: list[str] = []
+    src_is_image = ext_group(src_ext) == "image"
+    for tok in tokens:
+        if tok == "all":
+            all_list = (
+                [".docx", ".xlsx", ".pptx", ".pdf", ".png", ".jpg", ".webp", ".tiff", ".bmp"]
+                if src_is_image
+                else [".docx", ".xlsx", ".pptx", ".pdf", ".png"]
+            )
+            for ext in all_list:
+                if ext != src_ext and ext not in expanded:
+                    expanded.append(ext)
+            continue
+
+        ext = tok if tok.startswith(".") else f".{tok}"
+        if ext == ".jpeg":
+            ext = ".jpg"
+        elif ext == ".tif":
+            ext = ".tiff"
+        if ext not in supported:
+            raise ValueError(f"Unsupported target format: '{tok}'.")
+        if ext == src_ext:
+            raise ValueError(f"Target format '{ext}' matches the source file extension.")
+        if ext not in expanded:
+            expanded.append(ext)
+
+    if not expanded:
+        raise ValueError("No valid target formats remained after expansion.")
+    return expanded
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="core.py",
+        description="Offline Document Converter — run with no flags for interactive mode, "
+        "or pass -i/--input and -t/--to for one-liner batch conversions.",
+    )
+    parser.add_argument("-i", "--input", metavar="PATH", help="Source document or image path.")
+    parser.add_argument(
+        "-t",
+        "--to",
+        nargs="+",
+        metavar="FORMAT",
+        help="Target format(s) (e.g. pdf png xlsx pptx docx, comma-separated, or 'all').",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        metavar="PATH",
+        help="Output file path (single target) or output directory path. Defaults to source directory.",
+    )
+    parser.add_argument(
+        "--image-docx-mode",
+        choices=("ocr", "embed"),
+        default="ocr",
+        help="How to convert images to DOCX (default: ocr).",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Overwrite existing output files/folders instead of auto-suffixing.",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="Suppress banner and step progress output; print only output paths and errors.",
+    )
+    return parser
+
+
+def _resolve_cli_dest(
+    src: Path,
+    target_ext: str,
+    raw_output: str | None,
+    multi_target: bool,
+    overwrite: bool,
+) -> Path:
+    if raw_output is None:
+        base_path = src.parent / f"{src.stem}{target_ext}"
+        return base_path if overwrite else unique_path(base_path)
+
+    looks_like_dir = raw_output.endswith(("/", "\\"))
+    chosen = _clean_path_input(raw_output)
+    if multi_target or looks_like_dir or chosen.is_dir() or (not chosen.suffix and not chosen.exists()):
+        chosen.mkdir(parents=True, exist_ok=True)
+        base_path = chosen / f"{src.stem}{target_ext}"
+        return base_path if overwrite else unique_path(base_path)
+
+    if chosen.suffix.lower() != target_ext:
+        chosen = chosen.with_suffix(target_ext)
+    chosen.parent.mkdir(parents=True, exist_ok=True)
+    return chosen if overwrite else unique_path(chosen)
+
+
+def run_cli_args(args: argparse.Namespace) -> int:
+    if not args.input or not args.to:
+        print(red("Error: Both -i/--input and -t/--to are required in non-interactive mode."), file=sys.stderr)
+        return 2
+
+    src = _clean_path_input(args.input)
+    if not src.exists():
+        print(red(f"Error: File not found: {src}"), file=sys.stderr)
+        return 2
+    if not src.is_file():
+        print(red(f"Error: Path is not a file: {src}"), file=sys.stderr)
+        return 2
+
+    src_ext = src.suffix.lower()
+    try:
+        ext_group(src_ext)
+        targets = _parse_targets(args.to, src_ext)
+    except ValueError as exc:
+        print(red(f"Error: {exc}"), file=sys.stderr)
+        return 2
+
+    runner = StepRunner(quiet=args.quiet)
+    multi = len(targets) > 1
+    failed = 0
+
+    for target_ext in targets:
+        dest = _resolve_cli_dest(src, target_ext, args.output, multi, args.overwrite)
+        if not args.quiet:
+            print(bold(f"\nConverting {src.name} -> {target_ext.upper()}"))
+        try:
+            outputs = convert_file(
+                src=src,
+                target_ext=target_ext,
+                dest=dest,
+                runner=runner,
+                image_docx_mode=args.image_docx_mode,
+                overwrite=args.overwrite,
+            )
+        except Exception as exc:
+            failed += 1
+            print(bold(red(f"Conversion failed ({src.name} -> {target_ext}): {exc}")), file=sys.stderr)
+        else:
+            if args.quiet:
+                if len(outputs) == 1:
+                    print(outputs[0])
+                else:
+                    print(outputs[0].parent)
+            else:
+                print(bold(green("Done! Saved output:")))
+                if len(outputs) == 1:
+                    print(f"  {outputs[0]}")
+                else:
+                    print(f"  {outputs[0].parent}/ ({len(outputs)} files)")
+
+    return 1 if failed else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.input is not None or args.to is not None or args.output is not None or args.overwrite or args.quiet:
+        return run_cli_args(args)
+
     print(bold(cyan("\n=== Offline Document Converter (CLI v1) ===")))
     runner = StepRunner()
 

@@ -72,7 +72,16 @@ class StepRunner:
 
     FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
 
+    def __init__(self, quiet: bool = False) -> None:
+        self.quiet = quiet
+
     def run(self, label: str, fn: Callable[[], T], quiet_libs: bool = True) -> T:
+        if self.quiet:
+            if quiet_libs:
+                with _silence_fds():
+                    return fn()
+            return fn()
+
         start = time.perf_counter()
         stop_event = threading.Event()
 
