@@ -19,7 +19,7 @@ from pathlib import Path
 
 SOURCE_DIR = Path(__file__).resolve().parent
 APP_NAME = "locenvor"
-COPY_FILES = ("core.py", "check_deps.py", "fast_checkDeps.py", "LICENSE")
+COPY_FILES = ("core.py", "check_deps.py", "fast_checkDeps.py", "install.py", "LICENSE")
 COPY_DIRS = ("convertion-interface",)
 IGNORE_PATTERNS = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".DS_Store")
 
@@ -32,14 +32,23 @@ def default_data_home() -> Path:
 
 
 def default_install_dir() -> Path:
+    override = os.environ.get("LOCENVOR_INSTALL_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
     return default_data_home() / APP_NAME
 
 
 def default_bin_dir() -> Path:
+    override = os.environ.get("LOCENVOR_BIN_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
     return Path.home() / ".local" / "bin"
 
 
 def default_apps_dir() -> Path:
+    override = os.environ.get("LOCENVOR_APPS_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
     return default_data_home() / "applications"
 
 
@@ -102,7 +111,7 @@ def _copy_app_files(install_dir: Path) -> bool:
     return is_update
 
 
-def _write_launcher(bin_dir: Path, install_dir: Path) -> Path:
+def _write_launcher(bin_dir: Path, install_dir: Path, apps_dir: Path) -> Path:
     bin_dir.mkdir(parents=True, exist_ok=True)
     launcher_path = bin_dir / APP_NAME
     script = (
@@ -117,6 +126,9 @@ def _write_launcher(bin_dir: Path, install_dir: Path) -> Path:
         "if not CORE_SCRIPT.is_file():\n"
         '    print(f"Error: Locenvor not found at {CORE_SCRIPT}", file=sys.stderr)\n'
         "    raise SystemExit(1)\n\n"
+        'os.environ.setdefault("LOCENVOR_INSTALL_DIR", str(INSTALL_DIR))\n'
+        'os.environ.setdefault("LOCENVOR_BIN_DIR", str(Path(__file__).resolve().parent))\n'
+        f'os.environ.setdefault("LOCENVOR_APPS_DIR", {str(apps_dir)!r})\n\n'
         "python_bin = str(VENV_PYTHON) if VENV_PYTHON.is_file() else sys.executable\n"
         "os.execv(python_bin, [python_bin, str(CORE_SCRIPT), *sys.argv[1:]])\n"
     )
@@ -189,7 +201,7 @@ def run_install(args: argparse.Namespace) -> int:
         return 0
 
     is_update = _copy_app_files(install_dir)
-    launcher_path = _write_launcher(bin_dir, install_dir)
+    launcher_path = _write_launcher(bin_dir, install_dir, apps_dir)
     desktop_path = _write_desktop_entry(apps_dir, launcher_path) if create_desktop else None
 
     print(f"\n{'Updated' if is_update else 'Installed'} Locenvor successfully.")
@@ -213,6 +225,7 @@ def run_install(args: argparse.Namespace) -> int:
     print("  locenvor --menu             # Choose between CLI and Browser UI")
     print("  locenvor --web              # Run Web UI in foreground (logs in terminal)")
     print("  locenvor -i file.pdf -t docx  # One-liner conversion mode")
+    print("  locenvor --uninstall          # Uninstall Locenvor cleanly")
     if not (install_dir / ".venv").exists():
         print("\nFirst run will launch interactive dependency setup inside the app directory.")
     return 0
@@ -222,6 +235,13 @@ def run_uninstall(args: argparse.Namespace) -> int:
     install_dir = Path(args.install_dir).expanduser().resolve()
     launcher_path = Path(args.bin_dir).expanduser().resolve() / APP_NAME
     desktop_path = Path(args.applications_dir).expanduser().resolve() / f"{APP_NAME}.desktop"
+
+    if (install_dir / ".git").exists():
+        print(
+            f"Error: Refusing to uninstall a git repository ({install_dir}).",
+            file=sys.stderr,
+        )
+        return 1
 
     existing: list[Path] = [p for p in (install_dir, launcher_path, desktop_path) if p.exists()]
     if not existing:

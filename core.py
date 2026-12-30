@@ -16,6 +16,7 @@ Startup flow:
      - --cli: launch interactive terminal CLI
      - --menu: prompt between CLI and Browser UI
      - --web: run Local Web UI in foreground (terminal logs)
+     - --uninstall: uninstall Locenvor cleanly
      - Other flags (e.g. -i ... -t ...): one-liner CLI mode
 """
 
@@ -175,10 +176,40 @@ def prompt_interface_mode() -> str | None:
         return None
 
 
+def _stop_running_web_server() -> None:
+    """Best-effort shutdown of a running local web server before uninstalling."""
+    if not _is_web_server_running(timeout=0.25):
+        return
+    try:
+        req = urllib.request.Request(
+            f"http://{WEB_HOST}:{WEB_PORT}/api/shutdown",
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=0.3):
+            pass
+    except (OSError, urllib.error.URLError, ValueError):
+        pass
+
+
+def run_uninstall(uninstall_args: list[str]) -> int:
+    """Uninstall Locenvor without requiring .venv or third-party dependencies."""
+    install_script = PROJECT_ROOT / "install.py"
+    if not install_script.is_file():
+        print(f"Error: {install_script} not found.", file=sys.stderr)
+        return 1
+
+    _stop_running_web_server()
+    import install
+
+    return install.main(["--uninstall", *uninstall_args])
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if "-h" in args or "--help" in args:
         return run_app(None, args)
+    if args and args[0] == "--uninstall":
+        return run_uninstall(args[1:])
 
     state = load_core_state()
 

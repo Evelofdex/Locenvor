@@ -174,6 +174,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "  --menu              Choose between CLI and Browser UI\n"
             "  --web               Run Local Web UI in foreground (terminal logs)\n"
             "  -i ... -t ...       Run one-liner conversion mode\n"
+            "  --uninstall         Uninstall Locenvor cleanly\n"
         ),
     )
     parser.add_argument("-i", "--input", metavar="PATH", help="Source document or image path.")
