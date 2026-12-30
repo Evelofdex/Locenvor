@@ -434,7 +434,17 @@ def _open_browser_when_ready(host: str, port: int, url: str) -> None:
         except OSError:
             time.sleep(0.1)
     try:
-        webbrowser.open(url)
+        xdg_open = shutil.which("xdg-open")
+        if xdg_open:
+            subprocess.Popen(
+                [xdg_open, url],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        else:
+            webbrowser.open(url)
     except Exception:
         pass
 
