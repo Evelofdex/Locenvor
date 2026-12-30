@@ -61,10 +61,7 @@ and IF Locenvor somehow not appear inside your default browser, try type:
 http://localhost:3000
 ```
 
-into your browser right after running `locenvor`, and if it still doesnt work, you may contact me by telling me whats going on via Discord. The link is at my profile page 
-```text
-https://github.com/Evelofdex
-```
+into your browser right after running `locenvor`, and if it still doesnt work, you may contact me by telling me whats going on via Discord. The link is at my profile page https://github.com/Evelofdex
 
 scroll down and just click the Discord button
 
