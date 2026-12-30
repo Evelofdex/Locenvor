@@ -89,6 +89,22 @@ def prompt_target_format(src: Path) -> TargetFormat | None:
             return menu[choice]
         print(yellow(f"Invalid selection. Enter 1-{len(available)}, or 0 to go back."))
 
+def prompt_pdf_docx_mode() -> str | None:
+    print(bold("\nSelect PDF -> DOCX engine:"))
+    print(f"  [{cyan('1')}] Classic (pdf2docx — fast, best for simple/flyer layouts)")
+    print(f"  [{cyan('2')}] ML Hybrid (PyMuPDF + ONNX Layout — best for academic/multi-column docs)")
+    print(f"  [{dim('0')}] Back")
+    while True:
+        choice = input(bold("\nEngine [1/2]: ")).strip().lower()
+        if choice in {"0", "b", "back"}:
+            return None
+        if choice in {"1", "classic"}:
+            return "classic"
+        if choice in {"2", "ml", "hybrid"}:
+            return "ml"
+        print(yellow("Invalid selection. Enter 1, 2, or 0 to go back."))
+
+
 def prompt_output_path(src: Path, target_ext: str) -> Path:
     default_path = unique_path(src.with_suffix(target_ext))
     raw = input(bold(f"\nOutput path [{dim(str(default_path))}]: ")).strip()
@@ -173,6 +189,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="How to convert images to DOCX (default: ocr).",
     )
     parser.add_argument(
+        "--pdf-mode",
+        choices=("classic", "ml"),
+        default="classic",
+        help="Engine for PDF -> DOCX conversion: 'classic' (pdf2docx) or 'ml' (PyMuPDF + ONNX Layout) (default: classic).",
+    )
+    parser.add_argument(
         "--overwrite",
         action="store_true",
         help="Overwrite existing output files/folders instead of auto-suffixing.",
@@ -247,6 +269,7 @@ def run_cli_args(args: argparse.Namespace) -> int:
                 runner=runner,
                 image_docx_mode=args.image_docx_mode,
                 overwrite=args.overwrite,
+                pdf_docx_mode=args.pdf_mode,
             )
         except Exception as exc:
             failed += 1
@@ -295,6 +318,13 @@ def main(argv: list[str] | None = None) -> int:
             if ext_group(src.suffix) == "image" and target.group == "word":
                 image_docx_mode = "ocr"
 
+            pdf_docx_mode = "classic"
+            if ext_group(src.suffix) == "pdf" and target.group == "word":
+                chosen_mode = prompt_pdf_docx_mode()
+                if chosen_mode is None:
+                    continue
+                pdf_docx_mode = chosen_mode
+
             dest = prompt_output_path(src, target.ext)
 
             print(bold(f"\nConverting {src.name} -> {target.ext.upper()}"))
@@ -305,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
                     dest=dest,
                     runner=runner,
                     image_docx_mode=image_docx_mode,
+                    pdf_docx_mode=pdf_docx_mode,
                 )
             except Exception as exc:
                 print(bold(red(f"\nConversion failed: {exc}")))

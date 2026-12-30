@@ -25,6 +25,7 @@ from converters import (
     xlsx_to_pptx,
 )
 from formats import ext_group
+from ml import pdf_to_docx_ml
 from ui import StepRunner
 
 
@@ -35,6 +36,7 @@ def convert_file(
     runner: StepRunner,
     image_docx_mode: str = "ocr",
     overwrite: bool = False,
+    pdf_docx_mode: str = "classic",
 ) -> list[Path]:
     """
     Route any supported source file to any supported target format, running
@@ -131,8 +133,13 @@ def convert_file(
                 lambda: pdf_to_image.convert(src, dest, target_ext, overwrite=overwrite),
             )
 
-        # 7. PDF -> DOCX (hybrid per-page OCR if any page is scanned -> pdf2docx + bullet cleanup)
+        # 7. PDF -> DOCX (classic pdf2docx or hybrid ONNX ML pipeline)
         if src_group == "pdf" and target_group == "word":
+            if pdf_docx_mode == "ml":
+                return runner.run(
+                    "Reconstructing DOCX via ML Hybrid (PyMuPDF + ONNX Layout)",
+                    lambda: pdf_to_docx_ml.convert(src, dest),
+                )
             scanned_pages = runner.run(
                 "Inspecting PDF pages for scanned content via PyMuPDF",
                 lambda: common.pdf_scanned_page_indices(src),
