@@ -56,12 +56,19 @@ On the first run, Locenvor interactively checks and offers to install required L
 
 dont worry, it wont install malicious malware or unintended telemetry stuff 
 
-and IF Locenvor somehow not appear inside your default browser, try type:
+and IF Locenvor somehow not appear inside your default browser, try typing:
 ```text
 http://localhost:3000
 ```
 
-into your browser right after running `locenvor`, and if it still doesnt work, you may contact me by telling me whats going on via Discord. The link is at my profile page https://github.com/Evelofdex
+into your browser right after running `locenvor`, try running it with:
+
+```bash
+locenvor --web
+```
+to see if theres any error
+
+and if you cant tell what it is, you may contact me by telling me whats going on via Discord. The link is at my profile page https://github.com/Evelofdex
 
 scroll down and just click the Discord button
 
@@ -149,6 +156,14 @@ Copy the `skills/locenvor/` folder into your agent's skills directory (for examp
 ...Or if you dont know where to copy this skill at, just tell your agent:
 ```text
 I have installed Locenvor so refer to https://github.com/Evelofdex/Locenvor.git and copy the skills/locenvor/ folder into your global skills directory so you can use Locenvor's offline CLI whenever I ask you to convert documents or images
+```
+
+### **Note:**
+Locenvor's future update MIGHT have improvements, bug fixes, script changes, or even a new feature so, everytime you update Locenvor, tell your agent to check/update their SKILL about Locenvor
+
+or just simply copy this prompt and paste it to them:
+```text
+I have updated Locenvor and I want you to see if theres any changes about the Locenvor's SKILL AI agent, so refer to https://github.com/Evelofdex/Locenvor.git and then compare your current Locenvor SKILL with the newest one, if theres nothing new, tell me its all good nothing changed, but if something did change, then update your own Locenvor's SKILL with the newest one
 ```
 
 ## Uninstall
