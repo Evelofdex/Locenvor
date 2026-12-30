@@ -263,7 +263,11 @@ def check_python_module(module_name: str) -> Callable[[], tuple[bool, str]]:
             if _module_in_venv(module_name):
                 return True, "installed in .venv"
             return False, f"module '{module_name}' not found in .venv"
-        if importlib.util.find_spec(module_name) is not None:
+        try:
+            found = importlib.util.find_spec(module_name) is not None
+        except (ModuleNotFoundError, ValueError):
+            found = False
+        if found:
             return True, "installed in current Python"
         return False, f"module '{module_name}' not found"
 
@@ -770,6 +774,17 @@ def run_checks(deps: list[Dependency], delay: float) -> list[CheckResult]:
 
 # --- Build & execute installation plan ---
 
+def _preferred_venv_python() -> str | None:
+    """Prefer Python 3.11-3.13 when creating a new .venv on Python 3.14+ hosts."""
+    if sys.version_info < (3, 14):
+        return sys.executable
+    for name in ("python3.13", "python3.12", "python3.11"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
 def build_install_commands(
     missing: list[CheckResult],
     all_results: list[CheckResult],
@@ -809,15 +824,16 @@ def build_install_commands(
 
     if py_pkgs:
         uv_bin = shutil.which("uv")
+        venv_py = _preferred_venv_python() if not VENV_PYTHON.is_file() else None
         if uv_bin:
             if not VENV_PYTHON.is_file():
-                commands.append([uv_bin, "venv", str(VENV_DIR)])
+                commands.append([uv_bin, "venv", "--python", venv_py or "3.12", str(VENV_DIR)])
             commands.append(
                 [uv_bin, "pip", "install", "--python", str(VENV_PYTHON), *py_pkgs]
             )
         else:
             if not VENV_PYTHON.is_file():
-                commands.append([sys.executable, "-m", "venv", str(VENV_DIR)])
+                commands.append([venv_py or sys.executable, "-m", "venv", str(VENV_DIR)])
             commands.append([str(VENV_PYTHON), "-m", "pip", "install", *py_pkgs])
 
     return sys_pkgs, py_pkgs, commands
