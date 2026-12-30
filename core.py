@@ -11,16 +11,24 @@ Startup flow:
    - Stop if dependencies are still not fulfilled.
 3. If first_setup_fulfilled is True:
    - Run fast_checkDeps.verify_or_stop() silently.
-   - If all packages are fulfilled, receive state and start the app normally.
-   - If any package is missing, fast_checkDeps prints a warning, lists the missing
-     dependencies, and stops core.py from running further.
+   - Route by flags:
+     - No flags: launch Local Web UI detached (http://localhost:3000)
+     - --cli: launch interactive terminal CLI
+     - --menu: prompt between CLI and Browser UI
+     - --web: run Local Web UI in foreground (terminal logs)
+     - Other flags (e.g. -i ... -t ...): one-liner CLI mode
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
+import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +40,12 @@ CORE_STATE_FILE = PROJECT_ROOT / "config" / "core_state.json"
 CLI_SCRIPT = PROJECT_ROOT / "convertion-interface" / "cli" / "cli_method.py"
 WEB_SCRIPT = PROJECT_ROOT / "convertion-interface" / "local-website" / "app.py"
 VENV_PYTHON = PROJECT_ROOT / ".venv" / "bin" / "python"
+
+WEB_HOST = "127.0.0.1"
+WEB_PORT = 3000
+WEB_URL = f"http://localhost:{WEB_PORT}"
+WEB_HEALTH_URL = f"http://{WEB_HOST}:{WEB_PORT}/api/health"
+WEB_LOG_FILE = PROJECT_ROOT / "logs" / "web_server.log"
 
 
 def load_core_state() -> dict[str, Any] | None:
@@ -63,15 +77,80 @@ def run_app(deps_state: dict[str, Any] | None, cli_args: list[str] | None = None
     return proc.returncode
 
 
-def run_web_app(deps_state: dict[str, Any] | None) -> int:
+def _is_web_server_running(timeout: float = 0.25) -> bool:
+    """Return True if Locenvor's local web server is responding on /api/health."""
+    try:
+        with urllib.request.urlopen(WEB_HEALTH_URL, timeout=timeout) as resp:
+            if resp.status != 200:
+                return False
+            data = json.loads(resp.read().decode("utf-8"))
+            return isinstance(data, dict) and data.get("status") == "ok"
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, ValueError):
+        return False
+
+
+def _open_browser_detached(url: str) -> None:
+    """Open URL in the default browser detached from the terminal."""
+    try:
+        xdg_open = shutil.which("xdg-open")
+        if xdg_open:
+            subprocess.Popen(
+                [xdg_open, url],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        else:
+            webbrowser.open(url)
+    except Exception:
+        pass
+
+
+def run_web_app(deps_state: dict[str, Any] | None, detached: bool = False) -> int:
     """Launch the local Flask web UI (localhost:3000) inside .venv."""
     if not WEB_SCRIPT.is_file():
         print(f"Error: {WEB_SCRIPT} not found.", file=sys.stderr)
         return 1
 
     python_bin = str(VENV_PYTHON) if VENV_PYTHON.is_file() else sys.executable
-    proc = subprocess.run([python_bin, str(WEB_SCRIPT)], check=False)
-    return proc.returncode
+
+    if not detached:
+        proc = subprocess.run([python_bin, str(WEB_SCRIPT)], check=False)
+        return proc.returncode
+
+    if _is_web_server_running():
+        _open_browser_detached(WEB_URL)
+        print(f"Locenvor is already running at {WEB_URL} (opened in browser).")
+        return 0
+
+    WEB_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with WEB_LOG_FILE.open("a", encoding="utf-8") as log_fh:
+        proc = subprocess.Popen(
+            [python_bin, str(WEB_SCRIPT)],
+            cwd=str(PROJECT_ROOT),
+            stdin=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=log_fh,
+            start_new_session=True,
+        )
+
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        rc = proc.poll()
+        if rc is not None:
+            print(
+                f"Error: Locenvor web server exited early (code {rc}). Check logs: {WEB_LOG_FILE}",
+                file=sys.stderr,
+            )
+            return 1
+        if _is_web_server_running(timeout=0.2):
+            print(f"Locenvor started in background at {WEB_URL}")
+            return 0
+        time.sleep(0.1)
+
+    print(f"Locenvor launching in background at {WEB_URL} (logs: {WEB_LOG_FILE})")
+    return 0
 
 
 def prompt_interface_mode() -> str | None:
@@ -113,20 +192,21 @@ def main(argv: list[str] | None = None) -> int:
         # Silent fast check: returns deps_state if OK, or warns and exits core.py if missing
         deps_state = fast_checkDeps.verify_or_stop()
 
-    if args == ["--web"]:
-        return run_web_app(deps_state)
+    if not args:
+        return run_web_app(deps_state, detached=True)
     if args == ["--cli"]:
         return run_app(deps_state, [])
-    if args:
-        return run_app(deps_state, args)
-
-    mode = prompt_interface_mode()
-    if mode is None:
-        print("Goodbye.")
-        return 0
-    if mode == "web":
-        return run_web_app(deps_state)
-    return run_app(deps_state, [])
+    if args == ["--web"]:
+        return run_web_app(deps_state, detached=False)
+    if args == ["--menu"]:
+        mode = prompt_interface_mode()
+        if mode is None:
+            print("Goodbye.")
+            return 0
+        if mode == "web":
+            return run_web_app(deps_state, detached=True)
+        return run_app(deps_state, [])
+    return run_app(deps_state, args)
 
 
 if __name__ == "__main__":

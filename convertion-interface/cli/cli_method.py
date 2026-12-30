@@ -165,8 +165,16 @@ def _parse_targets(raw_targets: list[str], src_ext: str) -> list[str]:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="core.py",
-        description="Offline Document Converter — run with no flags for interactive mode, "
-        "or pass -i/--input and -t/--to for one-liner batch conversions.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Locenvor — Offline Document Converter.",
+        epilog=(
+            "Launcher modes (via locenvor or python3 core.py):\n"
+            "  (no flags)          Launch Local Web UI detached (http://localhost:3000)\n"
+            "  --cli               Launch interactive terminal CLI\n"
+            "  --menu              Choose between CLI and Browser UI\n"
+            "  --web               Run Local Web UI in foreground (terminal logs)\n"
+            "  -i ... -t ...       Run one-liner conversion mode\n"
+        ),
     )
     parser.add_argument("-i", "--input", metavar="PATH", help="Source document or image path.")
     parser.add_argument(
