@@ -5,9 +5,10 @@ Fast, silent dependency verifier used by core.py after first-time setup is fulfi
 Behavior:
 - Produces NO terminal output when all required dependencies are present, and returns
   the verified dependency state dict directly to core.py.
-- If any dependency is missing (e.g., after a silent uninstall), prints a warning
-  listing the missing dependencies, updates ./config/core_state.json, and stops
-  core.py from running further via SystemExit(1).
+- If any dependency is missing (e.g., after a silent uninstall or new requirement),
+  prints a warning listing the missing dependencies, updates ./config/core_state.json,
+  and prompts to install them interactively when attached to a TTY (or halts core.py
+  non-interactively via SystemExit(1) when not a TTY or if declined).
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ PYTHON_MODULES = (
     "pytesseract",
     "ocrmypdf",
     "img2table",
+    "rapidocr_onnxruntime",
 )
 
 
@@ -74,11 +76,10 @@ def _prewarm_venv_modules() -> None:
         pass
 
 
-def run_fast_check(update_state: bool = True) -> dict[str, Any]:
-    """
-    Silently verify all required dependencies and return the result dict.
-    Does not print anything to the terminal.
-    """
+def _run_fast_check_detailed(
+    update_state: bool = True,
+) -> tuple[dict[str, Any], list[check_deps.Dependency], list[check_deps.CheckResult], str | None]:
+    """Run silent verification and return (state, deps, results, pkg_mgr)."""
     check_deps.reset_check_caches()
     _prewarm_venv_modules()
 
@@ -118,6 +119,15 @@ def run_fast_check(update_state: bool = True) -> dict[str, Any]:
             },
         }
 
+    return state, deps, results, pkg_mgr
+
+
+def run_fast_check(update_state: bool = True) -> dict[str, Any]:
+    """
+    Silently verify all required dependencies and return the result dict.
+    Does not print anything to the terminal.
+    """
+    state, _, _, _ = _run_fast_check_detailed(update_state=update_state)
     return state
 
 
@@ -125,31 +135,41 @@ def verify_or_stop() -> dict[str, Any]:
     """
     Guard called by core.py on normal runs.
     - All dependencies fulfilled: returns state silently to core.py.
-    - Missing dependencies found: prints a warning + missing list and halts core.py.
+    - Missing dependencies found: prints a warning + missing list, offers to install
+      interactively when stdin is a TTY, or halts core.py if non-interactive/declined.
     """
-    state = run_fast_check(update_state=True)
+    state, deps, results, pkg_mgr = _run_fast_check_detailed(update_state=True)
     if state.get("package_fulfilled", False):
         return state
 
-    missing_ids: list[str] = state.get("missing", [])
-    deps_map: dict[str, Any] = state.get("dependencies", {})
+    missing_results = [r for r in results if not r.available]
 
     print(
         check_deps.bold(
             check_deps.yellow(
-                f"\nWARNING: {len(missing_ids)} required dependency(ies) missing! Stopping core."
+                f"\nWARNING: {len(missing_results)} required dependency(ies) missing!"
             )
         ),
         file=sys.stderr,
     )
-    for dep_id in missing_ids:
-        info = deps_map.get(dep_id, {})
-        name = info.get("name", dep_id)
-        detail = info.get("detail", "missing")
-        print(f"  - {name} ({detail})", file=sys.stderr)
+    for item in missing_results:
+        print(f"  - {item.dep.name} ({item.detail})", file=sys.stderr)
+
+    if sys.stdin.isatty():
+        exit_code, post_state = check_deps.execute_install_prompt(
+            missing=missing_results,
+            all_results=results,
+            pkg_mgr=pkg_mgr,
+            deps=deps,
+            current_state=state,
+            delay=0.05,
+        )
+        if exit_code == 0 and post_state.get("package_fulfilled", False):
+            print(check_deps.bold(check_deps.green("\nAll dependencies fulfilled. Continuing...")))
+            return post_state
 
     print(
-        check_deps.dim("\nRun 'python3 check_deps.py' to reinstall the missing dependencies."),
+        check_deps.dim("\nRun 'python3 check_deps.py' to install the missing dependencies."),
         file=sys.stderr,
     )
     raise SystemExit(1)

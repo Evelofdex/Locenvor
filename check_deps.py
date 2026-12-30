@@ -568,6 +568,32 @@ def build_dependencies() -> list[Dependency]:
                 "zypper": ["google-noto-sans-fonts"],
             },
         ),
+        Dependency(
+            dep_id="font_noto_cjk",
+            name="Noto CJK Fonts",
+            category="Linux Metric-Compatible Fonts",
+            description="Offline CJK (Japanese/Chinese/Korean) Unicode glyph coverage",
+            check_fn=check_font("noto sans cjk"),
+            system_pkgs={
+                "pacman": ["noto-fonts-cjk"],
+                "apt-get": ["fonts-noto-cjk"],
+                "dnf": ["google-noto-sans-cjk-ttc-fonts"],
+                "zypper": ["google-noto-sans-cjk-fonts"],
+            },
+        ),
+        Dependency(
+            dep_id="font_noto_emoji",
+            name="Noto Color Emoji",
+            category="Linux Metric-Compatible Fonts",
+            description="Offline color emoji glyph coverage for spreadsheets & docs",
+            check_fn=check_font("noto color emoji"),
+            system_pkgs={
+                "pacman": ["noto-fonts-emoji"],
+                "apt-get": ["fonts-noto-color-emoji"],
+                "dnf": ["google-noto-emoji-color-fonts"],
+                "zypper": ["google-noto-coloremoji-fonts"],
+            },
+        ),
         # 4. Python Libraries (All Required)
         Dependency(
             dep_id="pymupdf",
@@ -665,6 +691,14 @@ def build_dependencies() -> list[Dependency]:
             check_fn=check_python_module("img2table"),
             pip_pkg="img2table",
         ),
+        Dependency(
+            dep_id="rapidocr_onnxruntime",
+            name="rapidocr-onnxruntime",
+            category="Python Libraries",
+            description="Offline ONNX OCR engine (bundled models) for inverted headers, watermarks & symbols",
+            check_fn=check_python_module("rapidocr_onnxruntime"),
+            pip_pkg="rapidocr-onnxruntime",
+        ),
     ]
 
 
@@ -760,6 +794,74 @@ def build_install_commands(
     return sys_pkgs, py_pkgs, commands
 
 
+def execute_install_prompt(
+    missing: list[CheckResult],
+    all_results: list[CheckResult],
+    pkg_mgr: str | None,
+    deps: list[Dependency],
+    current_state: dict[str, Any],
+    delay: float = 0.15,
+) -> tuple[int, dict[str, Any]]:
+    """Display missing packages/commands, prompt user, install, re-check, and persist state."""
+    sys_pkgs, py_pkgs, commands = build_install_commands(missing, all_results, pkg_mgr)
+
+    print(bold("\nPackages Needed to Install:"))
+    sys_label = f"System ({pkg_mgr or 'unknown'})"
+    py_label = "Python (.venv)" if VENV_PYTHON.is_file() else "Python (new .venv)"
+    if sys_pkgs:
+        print(f"  {sys_label:<20}: {', '.join(sys_pkgs)}")
+    elif any(r.dep.system_pkgs for r in missing) and not pkg_mgr:
+        print(red("  System              : No supported Linux package manager (pacman/apt-get/dnf/zypper) detected."))
+    if py_pkgs:
+        print(f"  {py_label:<20}: {', '.join(py_pkgs)}")
+
+    if not commands:
+        return 1, current_state
+
+    print(bold("\nCommands to run:"))
+    for cmd in commands:
+        print(f"  $ {' '.join(cmd)}")
+
+    print()
+    try:
+        answer = input(bold("Install the missing packages now? [y/N]: ")).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print("\nCancelled.")
+        return 1, current_state
+
+    if answer not in {"y", "yes"}:
+        print("Installation skipped.")
+        return 1, current_state
+
+    print()
+    for cmd in commands:
+        print(bold(cyan(f">>> Running: {' '.join(cmd)}")))
+        proc = subprocess.run(cmd, check=False)
+        if proc.returncode != 0:
+            print(bold(red(f"\nCommand failed with exit code {proc.returncode}.")))
+            # Re-check and update state for any packages that DID install before failing
+            print(bold("\nRe-checking installed dependencies to update state file...\n"))
+            post_results = run_checks(deps, delay=0.0)
+            post_installed, post_missing = diff_installed_changes(current_state, post_results)
+            log_dependency_changes("check_deps.py", post_installed, post_missing)
+            post_state = save_state(post_results, pkg_mgr, prev_state=current_state)
+            return proc.returncode, post_state
+
+    print(bold("\nRe-checking dependencies after installation...\n"))
+    post_results = run_checks(deps, delay=delay)
+    post_installed, post_missing = diff_installed_changes(current_state, post_results)
+    log_dependency_changes("check_deps.py", post_installed, post_missing)
+    post_state = save_state(post_results, pkg_mgr, prev_state=current_state)
+
+    if post_state["package_fulfilled"]:
+        return 0, post_state
+
+    still_missing = [r.dep.name for r in post_results if not r.available]
+    for name in still_missing:
+        print(f"  - {name}")
+    return 1, post_state
+
+
 def print_summary_and_prompt(
     deps: list[Dependency],
     results: list[CheckResult],
@@ -781,64 +883,15 @@ def print_summary_and_prompt(
         return 0
 
     print(bold(red("\nRESULT: NOT all dependencies are fulfilled yet.")))
-
-    sys_pkgs, py_pkgs, commands = build_install_commands(missing, results, pkg_mgr)
-
-    print(bold("\nPackages Needed to Install:"))
-    sys_label = f"System ({pkg_mgr or 'unknown'})"
-    py_label = "Python (.venv)" if VENV_PYTHON.is_file() else "Python (new .venv)"
-    if sys_pkgs:
-        print(f"  {sys_label:<20}: {', '.join(sys_pkgs)}")
-    elif any(r.dep.system_pkgs for r in missing) and not pkg_mgr:
-        print(red("  System              : No supported Linux package manager (pacman/apt-get/dnf/zypper) detected."))
-    if py_pkgs:
-        print(f"  {py_label:<20}: {', '.join(py_pkgs)}")
-
-    if not commands:
-        return 1
-
-    print(bold("\nCommands to run:"))
-    for cmd in commands:
-        print(f"  $ {' '.join(cmd)}")
-
-    print()
-    try:
-        answer = input(bold("Install the missing packages now? [y/N]: ")).strip().lower()
-    except (EOFError, KeyboardInterrupt):
-        print("\nCancelled.")
-        return 1
-
-    if answer not in {"y", "yes"}:
-        print("Installation skipped.")
-        return 1
-
-    print()
-    for cmd in commands:
-        print(bold(cyan(f">>> Running: {' '.join(cmd)}")))
-        proc = subprocess.run(cmd, check=False)
-        if proc.returncode != 0:
-            print(bold(red(f"\nCommand failed with exit code {proc.returncode}.")))
-            # Re-check and update state for any packages that DID install before failing
-            print(bold("\nRe-checking installed dependencies to update state file...\n"))
-            post_results = run_checks(deps, delay=0.0)
-            post_installed, post_missing = diff_installed_changes(current_state, post_results)
-            log_dependency_changes("check_deps.py", post_installed, post_missing)
-            save_state(post_results, pkg_mgr, prev_state=current_state)
-            return proc.returncode
-
-    print(bold("\nRe-checking dependencies after installation...\n"))
-    post_results = run_checks(deps, delay=delay)
-    post_installed, post_missing = diff_installed_changes(current_state, post_results)
-    log_dependency_changes("check_deps.py", post_installed, post_missing)
-    post_state = save_state(post_results, pkg_mgr, prev_state=current_state)
-
-    if post_state["package_fulfilled"]:
-        return 0
-
-    still_missing = [r.dep.name for r in post_results if not r.available]
-    for name in still_missing:
-        print(f"  - {name}")
-    return 1
+    exit_code, _ = execute_install_prompt(
+        missing=missing,
+        all_results=results,
+        pkg_mgr=pkg_mgr,
+        deps=deps,
+        current_state=current_state,
+        delay=delay,
+    )
+    return exit_code
 
 
 def run_interactive_setup(delay: float = 0.15) -> tuple[int, dict[str, Any]]:
