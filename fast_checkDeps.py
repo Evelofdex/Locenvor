@@ -36,6 +36,8 @@ PYTHON_MODULES = (
     "ocrmypdf",
     "img2table",
     "rapidocr_onnxruntime",
+    "pymupdf.layout",
+    "pymupdf4llm",
 )
 
 
@@ -51,13 +53,20 @@ def _prewarm_venv_modules() -> None:
 
     if same_python:
         for mod in PYTHON_MODULES:
-            check_deps._VENV_MODULES_CACHE[mod] = importlib.util.find_spec(mod) is not None
+            try:
+                check_deps._VENV_MODULES_CACHE[mod] = importlib.util.find_spec(mod) is not None
+            except ModuleNotFoundError:
+                check_deps._VENV_MODULES_CACHE[mod] = False
         return
 
     probe_code = (
-        "import importlib.util, json, sys; "
-        "mods = sys.argv[1:]; "
-        "print(json.dumps({m: importlib.util.find_spec(m) is not None for m in mods}))"
+        "import importlib.util, json, sys\n"
+        "def has(m):\n"
+        "    try:\n"
+        "        return importlib.util.find_spec(m) is not None\n"
+        "    except ModuleNotFoundError:\n"
+        "        return False\n"
+        "print(json.dumps({m: has(m) for m in sys.argv[1:]}))"
     )
     try:
         proc = subprocess.run(

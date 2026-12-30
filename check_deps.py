@@ -239,7 +239,12 @@ def _module_in_venv(module_name: str) -> bool:
             [
                 str(VENV_PYTHON),
                 "-c",
-                f"import importlib.util, sys; sys.exit(0 if importlib.util.find_spec({module_name!r}) else 1)",
+                f"import importlib.util, sys\n"
+                f"try:\n"
+                f"    found = importlib.util.find_spec({module_name!r}) is not None\n"
+                f"except ModuleNotFoundError:\n"
+                f"    found = False\n"
+                f"sys.exit(0 if found else 1)",
             ],
             capture_output=True,
             check=False,
@@ -698,6 +703,22 @@ def build_dependencies() -> list[Dependency]:
             description="Offline ONNX OCR engine (bundled models) for inverted headers, watermarks & symbols",
             check_fn=check_python_module("rapidocr_onnxruntime"),
             pip_pkg="rapidocr-onnxruntime",
+        ),
+        Dependency(
+            dep_id="pymupdf_layout",
+            name="pymupdf-layout",
+            category="Python Libraries",
+            description="Offline ONNX document layout & table grid ML models for PDF -> DOCX",
+            check_fn=check_python_module("pymupdf.layout"),
+            pip_pkg="pymupdf-layout",
+        ),
+        Dependency(
+            dep_id="pymupdf4llm",
+            name="pymupdf4llm",
+            category="Python Libraries",
+            description="Structured layout JSON bridge for PyMuPDF + ONNX ML pipeline",
+            check_fn=check_python_module("pymupdf4llm"),
+            pip_pkg="pymupdf4llm",
         ),
     ]
 
