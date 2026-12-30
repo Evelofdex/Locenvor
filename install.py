@@ -181,13 +181,7 @@ def run_install(args: argparse.Namespace) -> int:
         )
         return 1
 
-    create_desktop = False
-    if args.desktop:
-        create_desktop = True
-    elif args.no_desktop:
-        create_desktop = False
-    elif not args.yes and sys.stdin.isatty():
-        create_desktop = _confirm("Create desktop app menu entry?", default_yes=True)
+    create_desktop = not args.no_desktop
 
     action = "Update" if install_dir.exists() else "Install"
     print(f"{action} Locenvor:")
@@ -293,7 +287,7 @@ def _build_parser() -> argparse.ArgumentParser:
     desktop_group.add_argument(
         "--desktop",
         action="store_true",
-        help="Create the freedesktop .desktop app menu entry.",
+        help="Create the freedesktop .desktop app menu entry (default).",
     )
     desktop_group.add_argument(
         "--no-desktop",
