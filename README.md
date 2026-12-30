@@ -1,12 +1,12 @@
 # Locenvor
 
-A 100% offline, local Linux document converter with a browser UI (`http://localhost:3000`) and a terminal CLI.
+A 100% offline, local Linux document converter with a browser UI and a terminal CLI, a choice to operate Locenvor with your way
 
-No files ever leave your machine.
+and the most important thing about this, it is free and private, which no files ever leave your machine and get read by others
 
 ## Supported Formats
 
-Convert across 5 format groups:
+Convert across 5 format groups
 
 - **Word:** `.docx`, `.doc`
 - **Excel:** `.xlsx`, `.xls`
@@ -16,6 +16,17 @@ Convert across 5 format groups:
 
 For `PDF -> DOCX`, Locenvor supports both **Classic** (`pdf2docx`) and **ML Hybrid** (PyMuPDF + offline ONNX layout) engines.
 
+### Classic and ML Hybrid? Whats the difference?
+
+Classic one basically uses pdf2docx library with Locenvor's calibrated script to convert `.pdf` to `.docx`/`.doc`.
+
+While the *ML Hybrid* basically doing the same but with a lightweight ML(Machine Learning)'s help to change the convertion from `.pdf` to `.docx`/`.doc`.
+
+#### Why do you even need an ML to help with the converting?
+
+Because you have such complicated PDF documents thats why
+(joke aside, those huge sites of online converters mostly use similiar method by using ML for more accurate convertion, and here Locenvor use the same method to get as much accurate convertion as possible while being an offline and light convertor)
+
 ## Install
 
 ```bash
@@ -24,21 +35,53 @@ cd Locenvor
 python3 install.py
 ```
 
-`install.py` installs Locenvor for the current user (no `sudo` needed):
+## What it does
 
+It basically copying this current folder's files into these folders of yours:
 - App files: `~/.local/share/locenvor/`
 - Launcher: `~/.local/bin/locenvor`
-- App menu entry: `~/.local/share/applications/locenvor.desktop` (skip with `--no-desktop`)
+- App menu entry: `~/.local/share/applications/locenvor.desktop` 
+
+which now you dont need to go into that Locenvor repo folder to run Locenvor
+
+## so, after installing, the usage
+
+simply run this inside your terminal and Locenvor should be appear within your default browser
+```bash
+locenvor
+```
 
 On the first run, Locenvor interactively checks and offers to install required Linux packages, fonts, and Python libraries inside a local `.venv` (supports `pacman`, `apt-get`, `dnf`, and `zypper`).
 
-Re-running `python3 install.py` updates app files while preserving your `.venv/`, `config/`, and `logs/`.
+dont worry, it wont install malicious malware or unintended telmentery stuff 
 
-You can also run it straight from the cloned repo without installing:
+## Updating
+
+Locenvor is still in development and cant be really called "stable" at the moment knowing there might be issues across other Linux distribution, so... when you plan to update Locenvor, simply clone this repo again and run the `install.py` script
+
+```bash
+git clone https://github.com/Evelofdex/Locenvor.git
+cd Locenvor
+python3 install.py
+```
+
+Or just `git pull` within the Locenvor repo folder directly(which pulls the latest commit) and then run `python3 install.py`, whichever works for you, thats fine
+
+And yes, `install.py` overwrite everything within:
+`~/.local/share/locenvor/`
+`~/.local/bin/locenvor`
+`~/.local/share/applications/locenvor.desktop` 
+which basically replace the old files with the new one, but dont worry your `.venv/`, `config/`, and `logs/` wont be replaced, so you wont need to reinstall things from the beginning or those settings of yours
+
+### "But I want to try it first before installing"
+
+Well, sure, just go into the Locenvor folder repo you just clone, and run the core
 
 ```bash
 python3 core.py
 ```
+
+it will run just the same as running `Locenvor` after installation
 
 ## Usage
 
@@ -80,6 +123,9 @@ locenvor -i report.pdf -t png --overwrite -q
 
 ## Uninstall
 
+If you dont want Locenvor to be your desired local document converter which is... fine.. I guess
+
+Simply run this
 ```bash
 locenvor --uninstall
 ```
