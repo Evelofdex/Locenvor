@@ -720,6 +720,14 @@ def build_dependencies() -> list[Dependency]:
             check_fn=check_python_module("pymupdf4llm"),
             pip_pkg="pymupdf4llm",
         ),
+        Dependency(
+            dep_id="flask",
+            name="flask",
+            category="Python Libraries",
+            description="Local web server for browser-based UI (localhost:3000)",
+            check_fn=check_python_module("flask"),
+            pip_pkg="flask",
+        ),
     ]
 
 

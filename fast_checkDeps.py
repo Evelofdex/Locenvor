@@ -38,6 +38,7 @@ PYTHON_MODULES = (
     "rapidocr_onnxruntime",
     "pymupdf.layout",
     "pymupdf4llm",
+    "flask",
 )
 
 

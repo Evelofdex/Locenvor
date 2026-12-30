@@ -30,6 +30,7 @@ import fast_checkDeps
 PROJECT_ROOT = Path(__file__).resolve().parent
 CORE_STATE_FILE = PROJECT_ROOT / "config" / "core_state.json"
 CLI_SCRIPT = PROJECT_ROOT / "convertion-interface" / "cli" / "cli_method.py"
+WEB_SCRIPT = PROJECT_ROOT / "convertion-interface" / "local-website" / "app.py"
 VENV_PYTHON = PROJECT_ROOT / ".venv" / "bin" / "python"
 
 
@@ -62,6 +63,39 @@ def run_app(deps_state: dict[str, Any] | None, cli_args: list[str] | None = None
     return proc.returncode
 
 
+def run_web_app(deps_state: dict[str, Any] | None) -> int:
+    """Launch the local Flask web UI (localhost:3000) inside .venv."""
+    if not WEB_SCRIPT.is_file():
+        print(f"Error: {WEB_SCRIPT} not found.", file=sys.stderr)
+        return 1
+
+    python_bin = str(VENV_PYTHON) if VENV_PYTHON.is_file() else sys.executable
+    proc = subprocess.run([python_bin, str(WEB_SCRIPT)], check=False)
+    return proc.returncode
+
+
+def prompt_interface_mode() -> str | None:
+    """Prompt the user to choose between terminal CLI and local browser UI."""
+    print(check_deps.bold("\nSelect interface mode:"))
+    print(f"  [{check_deps.cyan('1')}] CLI (Terminal)")
+    print(f"  [{check_deps.cyan('2')}] Browser (Local Web UI - http://localhost:3000)")
+    print(f"  [{check_deps.dim('0')}] Exit")
+
+    try:
+        while True:
+            choice = input(check_deps.bold("\nMode [1/2]: ")).strip().lower()
+            if choice in {"0", "q", "quit", "exit"}:
+                return None
+            if choice in {"1", "cli"}:
+                return "cli"
+            if choice in {"2", "web", "browser"}:
+                return "web"
+            print(check_deps.yellow("Invalid selection. Enter 1, 2, or 0 to exit."))
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if "-h" in args or "--help" in args:
@@ -79,7 +113,20 @@ def main(argv: list[str] | None = None) -> int:
         # Silent fast check: returns deps_state if OK, or warns and exits core.py if missing
         deps_state = fast_checkDeps.verify_or_stop()
 
-    return run_app(deps_state, args)
+    if args == ["--web"]:
+        return run_web_app(deps_state)
+    if args == ["--cli"]:
+        return run_app(deps_state, [])
+    if args:
+        return run_app(deps_state, args)
+
+    mode = prompt_interface_mode()
+    if mode is None:
+        print("Goodbye.")
+        return 0
+    if mode == "web":
+        return run_web_app(deps_state)
+    return run_app(deps_state, [])
 
 
 if __name__ == "__main__":
