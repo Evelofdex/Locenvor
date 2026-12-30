@@ -22,7 +22,7 @@ Classic one basically uses pdf2docx library with Locenvor's calibrated script to
 
 While the *ML Hybrid* basically doing the same but with a lightweight ML(Machine Learning)'s help to change the conversion from `.pdf` to `.docx`.
 
-#### Why do you even need an ML to help with the converting?
+### "Why do you even need an ML to help with the converting?"
 
 Because you have such complicated PDF documents thats why
 
@@ -126,15 +126,15 @@ locenvor -i report.pdf -t png --overwrite -q
 
 ## "Can my AI Agent use Locenvor?"
 
-Yes they can! Wether it's Claude code, Antigravity, Codex, Hermes, or whatever agent you have out there
+Yes they can! Whether it's Claude code, Antigravity, Codex, Hermes, or whatever agent you have out there
 
 Locenvor includes a ready-to-use Agent Skill at [`skills/locenvor/SKILL.md`](skills/locenvor/SKILL.md).
 
 Copy the `skills/locenvor/` folder into your agent's skills directory (for example `~/.agents/skills/locenvor/`, `~/.gemini/config/skills/locenvor/`, or project-local `.agents/skills/locenvor/`) so your AI agent can run Locenvor's offline one-liner CLI directly.
 
 ...Or if you dont know where to copy this skill at, just tell your agent:
-```prompt
-"Refer to "
+```text
+I have installed Locenvor so refer to https://github.com/Evelofdex/Locenvor.git and copy the skills/locenvor/ folder into your global skills directory so you can use Locenvor's offline CLI whenever I ask you to convert documents or images
 ```
 
 ## Uninstall
