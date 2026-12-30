@@ -16,16 +16,17 @@ Convert across 5 format groups
 
 For `PDF -> DOCX`, Locenvor supports both **Classic** (`pdf2docx`) and **ML Hybrid** (PyMuPDF + offline ONNX layout) engines.
 
-### Classic and ML Hybrid? Whats the difference?
+### "Classic and ML Hybrid? Whats the difference?"
 
-Classic one basically uses pdf2docx library with Locenvor's calibrated script to convert `.pdf` to `.docx`/`.doc`.
+Classic one basically uses pdf2docx library with Locenvor's calibrated script to convert `.pdf` to `.docx`.
 
-While the *ML Hybrid* basically doing the same but with a lightweight ML(Machine Learning)'s help to change the convertion from `.pdf` to `.docx`/`.doc`.
+While the *ML Hybrid* basically doing the same but with a lightweight ML(Machine Learning)'s help to change the conversion from `.pdf` to `.docx`.
 
 #### Why do you even need an ML to help with the converting?
 
 Because you have such complicated PDF documents thats why
-(joke aside, those huge sites of online converters mostly use similiar method by using ML for more accurate convertion, and here Locenvor use the same method to get as much accurate convertion as possible while being an offline and light convertor)
+
+(joke aside, those huge sites of online converters mostly use similar method by using ML for more accurate conversion, and here Locenvor use the same method to get as much accurate conversion as possible while being an offline and light converter)
 
 ## Install
 
@@ -46,14 +47,14 @@ which now you dont need to go into that Locenvor repo folder to run Locenvor
 
 ## so, after installing, the usage
 
-simply run this inside your terminal and Locenvor should be appear within your default browser
+simply run this inside your terminal and Locenvor should appear within your default browser
 ```bash
 locenvor
 ```
 
 On the first run, Locenvor interactively checks and offers to install required Linux packages, fonts, and Python libraries inside a local `.venv` (supports `pacman`, `apt-get`, `dnf`, and `zypper`).
 
-dont worry, it wont install malicious malware or unintended telmentery stuff 
+dont worry, it wont install malicious malware or unintended telemetry stuff 
 
 ## Updating
 
@@ -67,10 +68,12 @@ python3 install.py
 
 Or just `git pull` within the Locenvor repo folder directly(which pulls the latest commit) and then run `python3 install.py`, whichever works for you, thats fine
 
-And yes, `install.py` overwrite everything within:
-`~/.local/share/locenvor/`
-`~/.local/bin/locenvor`
-`~/.local/share/applications/locenvor.desktop` 
+And yes, `install.py` overwrites everything within:
+
+- `~/.local/share/locenvor/`
+- `~/.local/bin/locenvor`
+- `~/.local/share/applications/locenvor.desktop`
+
 which basically replace the old files with the new one, but dont worry your `.venv/`, `config/`, and `logs/` wont be replaced, so you wont need to reinstall things from the beginning or those settings of yours
 
 ### "But I want to try it first before installing"
@@ -81,7 +84,7 @@ Well, sure, just go into the Locenvor folder repo you just clone, and run the co
 python3 core.py
 ```
 
-it will run just the same as running `Locenvor` after installation
+it will run just the same as running `locenvor` after installation
 
 ## Usage
 
