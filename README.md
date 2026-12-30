@@ -126,7 +126,7 @@ locenvor -i report.pdf -t png --overwrite -q
 
 ## "Can my AI Agent use Locenvor?"
 
-Yes they can! Whether it's Claude code, Antigravity, Codex, Hermes, or whatever agent you have out there
+Yes they can! Whether it's Claude Code, Antigravity, Codex, Hermes, or whatever agent you have out there
 
 Locenvor includes a ready-to-use Agent Skill at [`skills/locenvor/SKILL.md`](skills/locenvor/SKILL.md).
 
