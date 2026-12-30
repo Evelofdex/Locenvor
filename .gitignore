@@ -3,6 +3,7 @@
 /__pycache__
 /logs
 /notes
+/test-samples
 /config/core_state.json
 /config/settings.json
 GEMINI.md
