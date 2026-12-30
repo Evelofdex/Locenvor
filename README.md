@@ -124,6 +124,19 @@ locenvor -i notes.docx -t all -o output/
 locenvor -i report.pdf -t png --overwrite -q
 ```
 
+## "Can my AI Agent use Locenvor?"
+
+Yes they can! Wether it's Claude code, Antigravity, Codex, Hermes, or whatever agent you have out there
+
+Locenvor includes a ready-to-use Agent Skill at [`skills/locenvor/SKILL.md`](skills/locenvor/SKILL.md).
+
+Copy the `skills/locenvor/` folder into your agent's skills directory (for example `~/.agents/skills/locenvor/`, `~/.gemini/config/skills/locenvor/`, or project-local `.agents/skills/locenvor/`) so your AI agent can run Locenvor's offline one-liner CLI directly.
+
+...Or if you dont know where to copy this skill at, just tell your agent:
+```prompt
+"Refer to "
+```
+
 ## Uninstall
 
 If you dont want Locenvor to be your desired local document converter which is... fine.. I guess
