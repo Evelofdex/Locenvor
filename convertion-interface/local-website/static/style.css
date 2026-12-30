@@ -76,20 +76,6 @@ body {
   gap: 12px;
 }
 
-.brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  font-family: var(--font-title);
-  font-weight: 800;
-  font-size: 16px;
-  letter-spacing: -0.02em;
-}
-
 .brand-title {
   font-family: var(--font-title);
   font-size: 18px;
@@ -342,18 +328,26 @@ body {
   margin: 0;
 }
 
-.manual-divider {
+.or-divider {
   display: flex;
   align-items: center;
   gap: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.manual-divider::before,
-.manual-divider::after {
+.or-divider::before,
+.or-divider::after {
   content: "";
   flex: 1;
   height: 1px;
   background: var(--border);
+}
+
+.manual-toggle-row {
+  display: flex;
+  justify-content: center;
 }
 
 .btn-toggle {
