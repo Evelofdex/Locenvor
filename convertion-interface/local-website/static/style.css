@@ -1,4 +1,23 @@
+@font-face {
+  font-family: "Montserrat";
+  src: url("./fonts/Montserrat-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/Inter-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
+  /* Swap --font-title and --font-body anytime to flip the pairing */
+  --font-title: "Montserrat", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --bg: #f6f7fb;
   --surface: #ffffff;
   --surface-muted: #f1f3f8;
@@ -27,7 +46,8 @@
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-body);
+  font-size: 15px;
   background: var(--bg);
   color: var(--text);
   min-height: 100vh;
@@ -64,12 +84,14 @@ body {
   color: #ffffff;
   display: grid;
   place-items: center;
+  font-family: var(--font-title);
   font-weight: 800;
   font-size: 16px;
   letter-spacing: -0.02em;
 }
 
 .brand-title {
+  font-family: var(--font-title);
   font-size: 18px;
   font-weight: 700;
   margin: 0;
@@ -143,6 +165,7 @@ body {
 
 .shutdown-screen h2 {
   margin: 0 0 8px;
+  font-family: var(--font-title);
   font-size: 20px;
 }
 
@@ -202,6 +225,7 @@ body {
 }
 
 .card-title {
+  font-family: var(--font-title);
   font-size: 17px;
   font-weight: 700;
   margin: 0;
@@ -316,6 +340,7 @@ body {
 }
 
 .drop-title {
+  font-family: var(--font-title);
   font-size: 15px;
   font-weight: 600;
   margin: 0;
@@ -567,6 +592,7 @@ body {
 }
 
 .output-summary {
+  font-family: var(--font-title);
   font-size: 14px;
   font-weight: 700;
   color: var(--green);
