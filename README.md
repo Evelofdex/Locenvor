@@ -1,4 +1,4 @@
-# Locenvor
+![Locenvor — Offline, Local, Private Document Converter](assets/readme/locenvor-banner.png)
 
 A 100% offline, local Linux document converter with a browser UI and a terminal CLI, a choice to operate Locenvor with your way
 
@@ -56,6 +56,18 @@ On the first run, Locenvor interactively checks and offers to install required L
 
 dont worry, it wont install malicious malware or unintended telemetry stuff 
 
+and IF Locenvor somehow not appear inside your default browser, try type:
+```text
+http://localhost:3000
+```
+
+into your browser right after running `locenvor`, and if it still doesnt work, you may contact me by telling me whats going on via Discord. The link is at my profile page 
+```text
+https://github.com/Evelofdex
+```
+
+scroll down and just click the Discord button
+
 ## Updating
 
 Locenvor is still in development and cant be really called "stable" at the moment knowing there might be issues across other Linux distribution, so... when you plan to update Locenvor, simply clone this repo again and run the `install.py` script
@@ -100,9 +112,14 @@ locenvor --help   # Show all flags and options
 
 In the Web UI:
 - Drop or select a file (file type is auto-detected, or click **Select file type manually**).
+![Locenvor — auto detect file type](assets/readme/drop-files.gif)
+
 - Pick an output format (and engine mode when converting `PDF -> DOCX` or `Image -> DOCX`), then download the result manually.
+![Locenvor — pick up format](assets/readme/pick-output-format.gif)
+
 - Toggle **Light / Dark mode** next to **Close site** (saved to `config/settings.json`).
 - Click **Close site** or simply close the browser tab—the local server stops automatically.
+![Locenvor — light and dark theme](assets/readme/theme-modes.gif)
 
 ### One-Liner CLI
 
