@@ -181,6 +181,12 @@ Or from the cloned repo:
 python3 install.py --uninstall
 ```
 
+> **Note about external programs:** Uninstalling Locenvor removes its app files, launcher, `.desktop` entry, and local `.venv` Python libraries, **but does not automatically remove the system-level external programs** that Locenvor installed during first-time setup. Because these external tools take up noticeably more disk space than the Python libraries, you will need to uninstall them manually via your distro's package manager (`pacman`, `apt`, `dnf`, or `zypper`) if you no longer need them:
+> - **LibreOffice** (`libreoffice` / `libreoffice-fresh` / `libreoffice-still`)
+> - **Tesseract OCR** (`tesseract` / `tesseract-ocr` and English data `tesseract-data-eng` / `tesseract-ocr-eng`)
+> - **Ghostscript** (`ghostscript`)
+> - *(Optional)* **Metric-compatible fonts** if installed during setup (`Liberation`, `Carlito`, `Caladea`, `DejaVu`, `Noto`)
+
 ## License
 
 - **Locenvor:** GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).
